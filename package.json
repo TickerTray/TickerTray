@@ -1,0 +1,15 @@
+{
+  "name": "etf-tracker",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "tauri": "tauri",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "vendor": "node scripts/vendor.mjs"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2",
+    "lightweight-charts": "5.0.0"
+  }
+}

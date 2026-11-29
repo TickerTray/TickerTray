@@ -1,0 +1,78 @@
+/* kittokens and self-hosted fonts. Generated copies. */
+
+@font-face { font-family: "DM Sans"; font-style: normal; font-weight: 300; font-display: swap; src: url("fonts/dm-sans-300.ttf") format("truetype"); }
+@font-face { font-family: "DM Sans"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/dm-sans-400.ttf") format("truetype"); }
+@font-face { font-family: "DM Sans"; font-style: normal; font-weight: 500; font-display: swap; src: url("fonts/dm-sans-500.ttf") format("truetype"); }
+@font-face { font-family: "DM Sans"; font-style: normal; font-weight: 600; font-display: swap; src: url("fonts/dm-sans-600.ttf") format("truetype"); }
+@font-face { font-family: "Michroma"; font-style: normal; font-weight: 400; font-display: swap; src: url("fonts/michroma-400.ttf") format("truetype"); }
+
+/* Themes: every colour token is light-dark(light value, dark value), resolved by color-scheme. That also switches everything the
+   browser draws itself (select popups, scrollbars, date pickers, form controls, canvas default). No explicit theme follows the
+   OS setting; <html data-theme="light"> or "dark" forces one. KitUI.theme keeps that attribute in sync. */
+:root { color-scheme: light dark; }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+
+:root {
+  /* geometry: one corner radius for innermost rectangles, one spacing unit for page edge, gaps and surface padding; outer corners are concentric */
+  --radius: 5px;
+  --space: .75rem;
+  --radius-outer: calc(var(--radius) + var(--space));  /* a surface that holds inner elements at --space inset: concentric corners keep the gap constant around the curve */
+  /* foundation (brand guide); dark values are the brand, light values the owner-approved light look */
+  --bg: light-dark(#f7f8f6, #141619);
+  --surface: light-dark(#e6ece8, #1c1f23);
+  --raised: light-dark(#ffffff, #24272b);
+  --control: light-dark(#e6ece8, #262a2f);          /* filled controls: select, segmented buttons, filter chips (Material 3 filled tonal) */
+  --control-hover: light-dark(#dde5e0, color-mix(in srgb, var(--control) 94%, #fff));
+  --control-on: light-dark(#ffffff, color-mix(in srgb, var(--control) 78%, #fff));   /* the selected segment */
+  --on-control: light-dark(#202927, #fff);          /* text on the selected segment */
+  --ink: light-dark(#202927, #f2f1ee);
+  --ink-2: light-dark(#36423d, #c9c8c4);
+  --muted: light-dark(#46514c, #a9a9ad);
+  --quiet: light-dark(#59635f, #7a7a7f);
+  --dim: light-dark(#9aa59f, #4a4a4e);                /* scrollbar thumb: mid grey on light */
+  --line: light-dark(#d3dad5, rgba(242, 241, 238, .14));
+  --line-strong: light-dark(#aeb9b2, rgba(242, 241, 238, .34));
+  --accent: light-dark(#285f49, #8edbe8);            /* glacier: primary accent */
+  --accent-hover: light-dark(#1d4c3a, #a6edf5);
+  --energy: light-dark(#8a9a00, #e8ff3d);            /* electric: the active state, one important number; rare */
+  --error: light-dark(#b04a4d, #a5595c);
+  --ok: light-dark(#5f7a63, #7a8a7a);
+  --selection: light-dark(#c9e7ee, var(--accent));   /* ::selection fill and its text */
+  --selection-ink: light-dark(var(--ink), var(--bg));
+  --shadow: light-dark(rgba(32, 41, 39, .18), rgba(0, 0, 0, .45));
+
+  --font-ui: "DM Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mark: "Michroma", ui-sans-serif, system-ui, sans-serif;
+  --measure: 100rem;
+  --gutter: max(1.5rem, calc((100vw - var(--measure)) / 2));
+
+  /* categorical data palette for tools that need more colours than the brand chrome (owner: data colours are exempt from the
+     monochrome rule). Values are tuned for the dark ground; a tool that gives a colour a meaning names it in its addon
+     (--word: var(--data-1)) and never changes that meaning. Text on a fill: KitUI.chipText(hex) (contrast >= 4.5:1). */
+  --data-1: light-dark(#55637f, #5d6b88);
+  --data-2: light-dark(#b87a14, #d9921f);
+  --data-3: light-dark(#2a7d55, #2f9e6b);
+  --data-4: light-dark(#c2378a, #ea4aa6);
+  --data-5: light-dark(#6a52d6, #8b73f0);
+  --data-6: light-dark(#c0453f, #e5645f);
+  --data-7: light-dark(#28689f, #4a90e2);
+  --data-8: light-dark(#007a64, #2aa3a3);
+  --chip-text: #050506;
+}
+
+/* Keep author display rules from exposing collapsed content. */
+[hidden]:not([hidden="until-found" i]) { display: none !important; }
+
+/* scrollbars: never the OS default, anywhere (document, every overflow container, the picker popup).
+   Chromium and Safari: the 14 px ::-webkit-scrollbar below (the standard scrollbar-width has no pixel size, thin is 10 px there).
+   Firefox: scrollbar-width and scrollbar-color. The thumb colour is the theme token --dim (hover --quiet). */
+*::-webkit-scrollbar { width: 14px; height: 14px; }
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb { background: var(--dim); background-clip: padding-box; border-radius: 7px; border: 3px solid transparent; }
+*::-webkit-scrollbar-thumb:hover { background: var(--quiet); background-clip: padding-box; }
+*::-webkit-scrollbar-corner { background: transparent; }
+@supports not selector(::-webkit-scrollbar) {
+  * { scrollbar-width: auto; scrollbar-color: var(--dim) transparent; }
+  *:hover { scrollbar-color: var(--quiet) transparent; }
+}

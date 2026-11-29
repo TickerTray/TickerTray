@@ -1,0 +1,629 @@
+//! ETF tracker core: candle store, providers, refresh scheduler, alarms, tray and windows.
+
+mod alarms;
+mod indicators;
+mod notify;
+mod portfolio;
+mod providers;
+mod series;
+mod settings;
+mod store;
+
+use alarms::{AlarmEvent, AlarmState};
+use serde::Serialize;
+use series::{aggregate, market_open, now, trading_between, Bar, Candle, Res};
+use settings::{Instrument, Settings};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::Duration;
+use store::Store;
+use tauri::image::Image;
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WindowEvent, Wry};
+
+const DAY: i64 = 86_400;
+
+pub struct Core {
+    settings: Mutex<Settings>,
+    store: Store,
+    http: reqwest::Client,
+    alarms: Mutex<AlarmState>,
+    /// Candle size each window shows (window label -> candle), for the refresh plan.
+    active: Mutex<HashMap<String, Candle>>,
+    locks: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    calls: Mutex<(chrono::NaiveDate, HashMap<String, u32>)>,
+    last_ok: Mutex<HashMap<String, i64>>,
+    paused_until: Mutex<i64>,
+    wake: tokio::sync::Notify,
+    config_dir: PathBuf,
+    data_dir: PathBuf,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+struct TrayPin(CheckMenuItem<Wry>);
+
+impl Core {
+    fn settings(&self) -> Settings {
+        lock(&self.settings).clone()
+    }
+
+    fn instrument(&self, id: &str) -> Option<Instrument> {
+        lock(&self.settings).instruments.iter().find(|i| i.id == id).cloned()
+    }
+
+    fn key_lock(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
+        lock(&self.locks).entry(key.to_string()).or_default().clone()
+    }
+
+    fn count_call(&self, provider: &str) {
+        let mut c = lock(&self.calls);
+        let today = series::berlin_date(now());
+        if c.0 != today {
+            *c = (today, HashMap::new());
+        }
+        *c.1.entry(provider.to_string()).or_default() += 1;
+    }
+
+    /// Try the providers in order; the first that answers wins.
+    async fn fetch(&self, inst: &Instrument, res: Res, from: i64, to: i64) -> anyhow::Result<Vec<Bar>> {
+        let s = self.settings();
+        let mut last_err = anyhow::anyhow!("no provider");
+        for p in providers::chain(&s.provider, &s.twelve_key) {
+            self.count_call(p.name());
+            match p.candles(&self.http, inst, res, from, to).await {
+                Ok(bars) => return Ok(bars),
+                Err(e) => last_err = e,
+            }
+        }
+        Err(last_err)
+    }
+
+    /// Make sure the store covers [from, now] for one instrument and resolution, downloading only what is missing.
+    /// Gaps without a Xetra session are marked covered without a request. A gap at the tail shorter than
+    /// `min_tail` seconds is left to the scheduler. Returns true when new bars arrived.
+    async fn ensure(&self, inst: &Instrument, res: Res, from: i64, min_tail: i64) -> anyhow::Result<bool> {
+        let now = now();
+        let floor = res.provider_window().map(|w| now - w).unwrap_or(0);
+        let a = from.max(floor).max(0);
+        if a >= now {
+            return Ok(false);
+        }
+        let guard = self.key_lock(&format!("{}|{}", inst.id, res.key()));
+        let _g = guard.lock().await;
+        let mut need = Vec::new();
+        for (ga, gb) in self.store.missing(&inst.id, res, a, now) {
+            if !trading_between(ga, gb) {
+                self.store.add_coverage(&inst.id, res, ga, gb)?;
+            } else if !(gb >= now && gb - ga < min_tail) {
+                need.push((ga, gb));
+            }
+        }
+        let (Some(first), Some(last)) = (need.first(), need.last()) else { return Ok(false) };
+        // one request from the first gap to the last; start one bar early so the open bar is replaced
+        let (fa, fb) = ((first.0 - res.secs()).max(floor).max(0), last.1);
+        let bars = self.fetch(inst, res, fa, fb).await?;
+        self.store.put(&inst.id, res, &bars)?;
+        self.store.add_coverage(&inst.id, res, fa, fb)?;
+        lock(&self.last_ok).insert(format!("{}|{}", inst.id, res.key()), now);
+        Ok(!bars.is_empty())
+    }
+
+    fn window_from(candle: Candle, now: i64) -> i64 {
+        match candle.cap_days() {
+            Some(d) => now - d * DAY - 210 * candle.approx_secs(),
+            None => 0,
+        }
+    }
+
+    fn refresh_secs(&self, candle: Candle) -> i64 {
+        match self.settings().refresh.as_str() {
+            "1m" => 60,
+            "5m" => 300,
+            "15m" => 900,
+            "1h" => 3600,
+            _ => candle.refresh_secs(),
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct SeriesOut {
+    id: String,
+    candle: String,
+    bars: Vec<Bar>,
+    sma50: Vec<Option<f64>>,
+    sma200: Vec<Option<f64>>,
+    bb_up: Vec<Option<f64>>,
+    bb_lo: Vec<Option<f64>>,
+    rsi: Vec<Option<f64>>,
+    prev_close: Option<f64>,
+    last_fetch: Option<i64>,
+    stale: bool,
+    alarms: Vec<AlarmEvent>,
+}
+
+// ---------------------------------------------------------------- commands
+
+#[tauri::command]
+fn get_settings(core: State<'_, Core>) -> Settings {
+    core.settings()
+}
+
+#[tauri::command]
+fn save_settings(app: AppHandle, core: State<'_, Core>, settings: Settings) -> Result<(), String> {
+    use tauri_plugin_autostart::ManagerExt;
+    let old = core.settings();
+    if old.autostart != settings.autostart {
+        let al = app.autolaunch();
+        let r = if settings.autostart { al.enable() } else { al.disable() };
+        r.map_err(|e| e.to_string())?;
+    }
+    if old.widget_pinned != settings.widget_pinned {
+        apply_pin(&app, settings.widget_pinned);
+    }
+    settings::save(&core.config_dir, &settings).map_err(|e| e.to_string())?;
+    *lock(&core.settings) = settings.clone();
+    let _ = app.emit("settings", settings);
+    core.wake.notify_one();
+    Ok(())
+}
+
+#[tauri::command]
+fn presets() -> Vec<Instrument> {
+    settings::presets()
+}
+
+#[tauri::command]
+async fn search(core: State<'_, Core>, query: String) -> Result<Vec<providers::Hit>, String> {
+    providers::search(&core.http, &query).await.map_err(|e| e.to_string())
+}
+
+/// Bars and indicators of one instrument from the store, at once. `window` names the asking window for the refresh plan.
+#[tauri::command]
+fn get_series(core: State<'_, Core>, id: String, candle: String, window: Option<String>) -> Result<SeriesOut, String> {
+    let c = Candle::parse(&candle).ok_or("unknown candle")?;
+    if let Some(w) = window {
+        lock(&core.active).insert(w, c);
+    }
+    let now = now();
+    let raw = core.store.bars(&id, c.base(), Core::window_from(c, now), now + DAY);
+    let bars = aggregate(&raw, c);
+    let closes: Vec<f64> = bars.iter().map(|b| b.c).collect();
+    let (bb_up, bb_lo) = indicators::bollinger(&closes, 20, 2.0);
+    let daily = core.store.bars(&id, Res::D1, now - 20 * DAY, now + DAY);
+    let prev_close = daily.len().checked_sub(2).map(|i| daily[i].c);
+    let last_fetch = lock(&core.last_ok).get(&format!("{}|{}", id, c.base().key())).copied();
+    let stale = market_open(now) && last_fetch.map_or(true, |t| now - t > 2 * core.refresh_secs(c));
+    let alarms = lock(&core.alarms).log.iter().filter(|e| e.id == id).cloned().collect();
+    Ok(SeriesOut {
+        id,
+        candle,
+        sma50: indicators::sma(&closes, 50),
+        sma200: indicators::sma(&closes, 200),
+        rsi: indicators::rsi(&closes, 14),
+        bb_up,
+        bb_lo,
+        bars,
+        prev_close,
+        last_fetch,
+        stale,
+        alarms,
+    })
+}
+
+/// Download what the store lacks for this chart; true when new bars arrived (then call get_series again).
+#[tauri::command]
+async fn fill_series(core: State<'_, Core>, id: String, candle: String) -> Result<bool, String> {
+    let c = Candle::parse(&candle).ok_or("unknown candle")?;
+    let inst = core.instrument(&id).ok_or("unknown instrument")?;
+    let now = now();
+    let a = core.ensure(&inst, c.base(), Core::window_from(c, now), core.refresh_secs(c)).await.map_err(|e| e.to_string())?;
+    let b = core.ensure(&inst, Res::D1, now - 30 * DAY, 900).await.unwrap_or(false);
+    Ok(a || b)
+}
+
+#[tauri::command]
+fn refresh_now(core: State<'_, Core>) {
+    lock(&core.last_ok).clear();
+    core.wake.notify_one();
+}
+
+#[tauri::command]
+fn alarm_log(core: State<'_, Core>) -> Vec<AlarmEvent> {
+    lock(&core.alarms).log.iter().rev().cloned().collect()
+}
+
+/// Mark alarms read (all, or of one instrument) and clear the tray dot when none is left.
+#[tauri::command]
+fn mark_read(app: AppHandle, core: State<'_, Core>, id: Option<String>) {
+    let unread = {
+        let mut st = lock(&core.alarms);
+        for e in st.log.iter_mut().filter(|e| id.as_ref().map_or(true, |i| &e.id == i)) {
+            e.read = true;
+        }
+        st.save(&core.data_dir);
+        st.unread()
+    };
+    tray_alert(&app, unread > 0);
+    let _ = app.emit("alarms-read", ());
+}
+
+#[derive(Serialize)]
+struct StoreInfo {
+    bytes: u64,
+    bars: i64,
+    calls: HashMap<String, u32>,
+    path: String,
+}
+
+#[tauri::command]
+fn store_info(core: State<'_, Core>) -> StoreInfo {
+    let (bytes, bars) = core.store.info();
+    StoreInfo { bytes, bars, calls: lock(&core.calls).1.clone(), path: core.data_dir.display().to_string() }
+}
+
+#[tauri::command]
+fn clear_store(core: State<'_, Core>) -> Result<(), String> {
+    core.store.clear().map_err(|e| e.to_string())?;
+    lock(&core.last_ok).clear();
+    core.wake.notify_one();
+    Ok(())
+}
+
+#[tauri::command]
+async fn test_ntfy(core: State<'_, Core>, url: String) -> Result<(), String> {
+    let e = AlarmEvent { at: now(), bar_t: now(), id: "test".into(), name: "ETF tracker".into(), rule: "test".into(), text: "Test push: alarms reach this device.".into(), value: 0.0, read: true };
+    // a test needs no app handle: ntfy only uses HTTP
+    let n = notify::Ntfy { url };
+    let url = if n.url.starts_with("http") { n.url.clone() } else { format!("https://{}", n.url) };
+    let r = core.http.post(url).header("Title", "ETF tracker: test").body(e.text).send().await.map_err(|e| e.to_string())?;
+    if r.status().is_success() { Ok(()) } else { Err(format!("ntfy {}", r.status())) }
+}
+
+#[tauri::command]
+fn win_pin(app: AppHandle, core: State<'_, Core>, on: bool) -> Result<(), String> {
+    apply_pin(&app, on);
+    let s = {
+        let mut s = lock(&core.settings);
+        s.widget_pinned = on;
+        s.clone()
+    };
+    settings::save(&core.config_dir, &s).map_err(|e| e.to_string())?;
+    let _ = app.emit("settings", s);
+    Ok(())
+}
+
+#[tauri::command]
+fn win_hide(app: AppHandle, window: WebviewWindow) {
+    hide_window(&app, &window);
+}
+
+#[tauri::command]
+fn open_desk(app: AppHandle, id: Option<String>) {
+    show_desk(&app, id, false);
+}
+
+// ---------------------------------------------------------------- windows and tray
+
+fn set_widget_visible(app: &AppHandle, visible: bool) {
+    let core = app.state::<Core>();
+    let s = {
+        let mut s = lock(&core.settings);
+        if s.widget_visible == visible {
+            return;
+        }
+        s.widget_visible = visible;
+        s.clone()
+    };
+    let _ = settings::save(&core.config_dir, &s);
+}
+
+fn show_widget(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("widget") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+    set_widget_visible(app, true);
+    app.state::<Core>().wake.notify_one();
+}
+
+fn hide_window(app: &AppHandle, w: &WebviewWindow) {
+    let _ = w.hide();
+    if w.label() == "widget" {
+        set_widget_visible(app, false);
+    }
+}
+
+fn toggle_widget(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("widget") {
+        if w.is_visible().unwrap_or(false) {
+            hide_window(app, &w);
+        } else {
+            show_widget(app);
+        }
+    }
+}
+
+fn show_desk(app: &AppHandle, focus: Option<String>, settings_panel: bool) {
+    if let Some(w) = app.get_webview_window("desk") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+        if let Some(id) = focus {
+            let _ = app.emit_to("desk", "focus-chart", id);
+        }
+        if settings_panel {
+            let _ = app.emit_to("desk", "open-settings", ());
+        }
+    }
+    app.state::<Core>().wake.notify_one();
+}
+
+fn apply_pin(app: &AppHandle, on: bool) {
+    if let Some(w) = app.get_webview_window("widget") {
+        let _ = w.set_always_on_top(on);
+    }
+    if let Some(p) = app.try_state::<TrayPin>() {
+        let _ = p.0.set_checked(on);
+    }
+}
+
+/// Tray icon with an energy-coloured dot while an alarm is unread.
+fn tray_alert(app: &AppHandle, on: bool) {
+    let (Some(tray), Some(icon)) = (app.tray_by_id("main"), app.default_window_icon().cloned()) else { return };
+    let img = if on {
+        let (w, h) = (icon.width(), icon.height());
+        let mut px = icon.rgba().to_vec();
+        let r = w as f32 * 0.2;
+        let (cx, cy) = (w as f32 - r - 1.0, r + 1.0);
+        for y in 0..h {
+            for x in 0..w {
+                if ((x as f32 + 0.5 - cx).powi(2) + (y as f32 + 0.5 - cy).powi(2)).sqrt() <= r {
+                    let i = ((y * w + x) * 4) as usize;
+                    px[i..i + 4].copy_from_slice(&[0xe8, 0xff, 0x3d, 0xff]);
+                }
+            }
+        }
+        Image::new_owned(px, w, h)
+    } else {
+        icon
+    };
+    let _ = tray.set_icon(Some(img));
+    let _ = tray.set_tooltip(Some(if on { "ETF tracker: new alarm" } else { "ETF tracker" }));
+}
+
+fn build_tray(app: &AppHandle, pinned: bool) -> tauri::Result<()> {
+    let pin = CheckMenuItem::with_id(app, "pin", "Pin on top", true, pinned, None::<&str>)?;
+    let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+    let menu = Menu::with_items(
+        app,
+        &[
+            &item("show", "Show widget")?,
+            &item("desk", "Open chart desk")?,
+            &pin,
+            &PredefinedMenuItem::separator(app)?,
+            &item("refresh", "Refresh now")?,
+            &item("pause1h", "Pause alarms for 1 hour")?,
+            &item("pauseday", "Pause alarms until tomorrow")?,
+            &PredefinedMenuItem::separator(app)?,
+            &item("settings", "Settings")?,
+            &item("quit", "Quit")?,
+        ],
+    )?;
+    app.manage(TrayPin(pin));
+    let icon = app.default_window_icon().cloned().ok_or_else(|| tauri::Error::AssetNotFound("icon".into()))?;
+    TrayIconBuilder::with_id("main")
+        .icon(icon)
+        .tooltip("ETF tracker")
+        .menu(&menu)
+        .show_menu_on_left_click(false)
+        .on_menu_event(|app, e| {
+            let core = app.state::<Core>();
+            match e.id.as_ref() {
+                "show" => show_widget(app),
+                "desk" => show_desk(app, None, false),
+                "pin" => {
+                    let on = !core.settings().widget_pinned;
+                    let _ = win_pin(app.clone(), core, on);
+                }
+                "refresh" => refresh_now(core),
+                "pause1h" => *lock(&core.paused_until) = now() + 3600,
+                "pauseday" => {
+                    let tomorrow = series::berlin_date(now()).succ_opt().map(series::session_start).unwrap_or(now() + DAY);
+                    *lock(&core.paused_until) = tomorrow - 2 * 3600; // 07:00 Berlin
+                }
+                "settings" => show_desk(app, None, true),
+                "quit" => app.exit(0),
+                _ => {}
+            }
+        })
+        .on_tray_icon_event(|tray, e| {
+            tauri_plugin_positioner::on_tray_event(tray.app_handle(), &e);
+            if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = e {
+                toggle_widget(tray.app_handle());
+            }
+        })
+        .build(app)?;
+    Ok(())
+}
+
+// ---------------------------------------------------------------- scheduler
+
+fn visible(app: &AppHandle, label: &str) -> bool {
+    app.get_webview_window(label).and_then(|w| w.is_visible().ok()).unwrap_or(false)
+}
+
+/// Seconds until the next refresh and the base resolutions to refresh.
+fn plan(app: &AppHandle, core: &Core) -> (i64, HashSet<Res>) {
+    let active = lock(&core.active).clone();
+    let mut secs = 900; // nothing visible: alarms only
+    let mut res: HashSet<Res> = HashSet::from([Res::D1]);
+    for (label, c) in active {
+        if visible(app, &label) {
+            secs = secs.min(core.refresh_secs(c));
+            res.insert(c.base());
+        }
+    }
+    (secs, res)
+}
+
+#[derive(Serialize, Clone)]
+struct BarsChanged {
+    id: String,
+    res: String,
+}
+
+async fn refresh_all(app: &AppHandle) {
+    let core = app.state::<Core>();
+    let (_, res_set) = plan(app, &core);
+    let s = core.settings();
+    let now = now();
+    let mut changed = Vec::new();
+    for inst in &s.instruments {
+        for &res in &res_set {
+            // daily: enough history for the 52-week high and SMA 200; intraday: only the tail, older gaps fill when viewed
+            let from = if res == Res::D1 { now - 460 * DAY } else { now - 3 * DAY };
+            match core.ensure(inst, res, from, 0).await {
+                Ok(true) => changed.push(BarsChanged { id: inst.id.clone(), res: res.key().into() }),
+                Ok(false) => {}
+                Err(e) => eprintln!("refresh {} {}: {e}", inst.id, res.key()),
+            }
+        }
+    }
+    if !changed.is_empty() {
+        let _ = app.emit("bars", &changed);
+    }
+    // alarms on daily bars
+    let fired: Vec<AlarmEvent> = {
+        let mut st = lock(&core.alarms);
+        let mut fired = Vec::new();
+        for inst in &s.instruments {
+            let daily = core.store.bars(&inst.id, Res::D1, now - 460 * DAY, now + DAY);
+            fired.extend(st.evaluate(inst, &daily, &s.alarms, now));
+        }
+        if !fired.is_empty() {
+            st.save(&core.data_dir);
+        }
+        fired
+    };
+    if fired.is_empty() {
+        return;
+    }
+    tray_alert(app, true);
+    let _ = app.emit("alarm", &fired);
+    if *lock(&core.paused_until) > now {
+        return;
+    }
+    for n in notify::channels(&s) {
+        for e in &fired {
+            if let Err(err) = n.send(app, &core.http, e).await {
+                eprintln!("notify: {err}");
+            }
+        }
+    }
+}
+
+async fn scheduler(app: AppHandle) {
+    loop {
+        refresh_all(&app).await;
+        let secs = {
+            let core = app.state::<Core>();
+            plan(&app, &core).0
+        };
+        let core = app.state::<Core>();
+        tokio::select! {
+            _ = tokio::time::sleep(Duration::from_secs(secs as u64)) => {}
+            _ = core.wake.notified() => { tokio::time::sleep(Duration::from_millis(300)).await; }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- app
+
+pub fn run() {
+    use tauri_plugin_autostart::MacosLauncher;
+    use tauri_plugin_window_state::StateFlags;
+
+    tauri::Builder::default()
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_widget(app)))
+        .plugin(tauri_plugin_positioner::init())
+        .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::all() & !StateFlags::VISIBLE).build())
+        .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))
+        .plugin(tauri_plugin_notification::init())
+        .setup(|app| {
+            let config_dir = app.path().config_dir()?.join("etf-tracker");
+            let data_dir = app.path().data_dir()?.join("etf-tracker");
+            std::fs::create_dir_all(&data_dir)?;
+            let mut s = settings::load(&config_dir);
+            let store = Store::open(data_dir.join("candles.sqlite")).map_err(|e| e.to_string())?;
+            let alarms = AlarmState::load(&data_dir);
+            let unread = alarms.unread() > 0;
+            let first_run = s.first_run;
+            s.first_run = false;
+            let _ = settings::save(&config_dir, &s);
+            app.manage(Core {
+                settings: Mutex::new(s.clone()),
+                store,
+                http: providers::client(),
+                alarms: Mutex::new(alarms),
+                active: Mutex::new(HashMap::new()),
+                locks: Mutex::new(HashMap::new()),
+                calls: Mutex::new((series::berlin_date(now()), HashMap::new())),
+                last_ok: Mutex::new(HashMap::new()),
+                paused_until: Mutex::new(0),
+                wake: tokio::sync::Notify::new(),
+                config_dir,
+                data_dir,
+            });
+            #[cfg(target_os = "macos")]
+            app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            build_tray(app.handle(), s.widget_pinned)?;
+            tray_alert(app.handle(), unread);
+            if let Some(w) = app.get_webview_window("widget") {
+                w.set_always_on_top(s.widget_pinned)?;
+                if first_run {
+                    use tauri_plugin_positioner::{Position, WindowExt};
+                    let _ = w.as_ref().window().move_window(Position::BottomRight);
+                }
+                if s.widget_visible {
+                    w.show()?;
+                }
+            }
+            tauri::async_runtime::spawn(scheduler(app.handle().clone()));
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event {
+                api.prevent_close();
+                let _ = window.hide();
+                if window.label() == "widget" {
+                    set_widget_visible(window.app_handle(), false);
+                }
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            get_settings,
+            save_settings,
+            presets,
+            search,
+            get_series,
+            fill_series,
+            refresh_now,
+            alarm_log,
+            mark_read,
+            store_info,
+            clear_store,
+            test_ntfy,
+            win_pin,
+            win_hide,
+            open_desk
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running the ETF tracker");
+}
