@@ -168,6 +168,7 @@ impl Store {
                 out.deleted_ids.push(id);
             }
         }
+        out.pruned_bars += self.prune(Res::M5, now - KEEP_15M_DAYS * DAY)?;
         out.pruned_bars += self.prune(Res::M15, now - KEEP_15M_DAYS * DAY)?;
         out.pruned_bars += self.prune(Res::H1, now - KEEP_1H_DAYS * DAY)?;
         self.checkpoint()?;

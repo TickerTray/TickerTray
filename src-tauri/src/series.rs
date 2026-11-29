@@ -17,6 +17,7 @@ pub struct Bar {
 /// Resolutions kept in the store; 4H and 1W are built from 1h and 1d when read.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Res {
+    M5,
     M15,
     H1,
     D1,
@@ -25,6 +26,7 @@ pub enum Res {
 impl Res {
     pub fn key(self) -> &'static str {
         match self {
+            Res::M5 => "5m",
             Res::M15 => "15m",
             Res::H1 => "1h",
             Res::D1 => "1d",
@@ -32,15 +34,16 @@ impl Res {
     }
     pub fn secs(self) -> i64 {
         match self {
+            Res::M5 => 300,
             Res::M15 => 900,
             Res::H1 => 3600,
             Res::D1 => 86_400,
         }
     }
-    /// How far back the provider serves this resolution (Yahoo: 15m about 60 days, 1h about 730 days).
+    /// How far back the provider serves this resolution (Yahoo: 5m and 15m about 60 days, 1h about 730 days).
     pub fn provider_window(self) -> Option<i64> {
         match self {
-            Res::M15 => Some(59 * 86_400),
+            Res::M5 | Res::M15 => Some(59 * 86_400),
             Res::H1 => Some(729 * 86_400),
             Res::D1 => None,
         }
@@ -142,6 +145,7 @@ impl Market {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Candle {
+    M5,
     M15,
     H1,
     H4,
@@ -152,6 +156,7 @@ pub enum Candle {
 impl Candle {
     pub fn parse(s: &str) -> Option<Candle> {
         Some(match s {
+            "5m" => Candle::M5,
             "15m" => Candle::M15,
             "1H" => Candle::H1,
             "4H" => Candle::H4,
@@ -162,6 +167,7 @@ impl Candle {
     }
     pub fn base(self) -> Res {
         match self {
+            Candle::M5 => Res::M5,
             Candle::M15 => Res::M15,
             Candle::H1 | Candle::H4 => Res::H1,
             Candle::D1 | Candle::W1 => Res::D1,
@@ -170,7 +176,7 @@ impl Candle {
     /// Longest range this candle may show (owner decision 2026-11-29); None means all history.
     pub fn cap_days(self) -> Option<i64> {
         match self {
-            Candle::M15 => Some(31),
+            Candle::M5 | Candle::M15 => Some(31),
             Candle::H1 | Candle::H4 => Some(365),
             Candle::D1 => Some(1830),
             Candle::W1 => None,
@@ -179,7 +185,7 @@ impl Candle {
     /// Auto refresh interval while the candle is on screen.
     pub fn refresh_secs(self) -> i64 {
         match self {
-            Candle::M15 => 60,
+            Candle::M5 | Candle::M15 => 60,
             Candle::H1 => 300,
             Candle::H4 | Candle::D1 => 900,
             Candle::W1 => 3600,
@@ -188,6 +194,7 @@ impl Candle {
     /// Approximate bar length, for indicator warm-up.
     pub fn approx_secs(self) -> i64 {
         match self {
+            Candle::M5 => 300,
             Candle::M15 => 900,
             Candle::H1 => 3600,
             Candle::H4 => 4 * 3600,

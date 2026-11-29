@@ -248,6 +248,14 @@
     for (const m of members) setLinked(m, on);
     syncLinkAll();
   };
+  // Reset view: every chart (linked or not) back to the chosen range, each price axis fitted again
+  function resetView() {
+    for (const m of members) {
+      applyRange(m);
+      m.chart.panes().forEach((_, i) => m.chart.priceScale('right', i).applyOptions({ autoScale: true }));
+    }
+  }
+  document.getElementById('d-reset').onclick = resetView;
 
   // indicators: the kit's checkbox dropdown; the button shows only the count (owner: names are visual noise)
   const indEl = document.getElementById('d-ind'), indList = indEl.querySelector('.ms-list');
@@ -406,7 +414,7 @@
     const a = settings.alarms;
     for (const [el, k] of Object.entries(RULES)) $(el).checked = !!a[k];
     $('a-plan-day').value = String(a.savings_day || 1);
-    $('n-desktop').checked = settings.notify_desktop; $('n-ntfy').checked = settings.ntfy; $('n-url').value = settings.ntfy_url;
+    $('n-desktop').checked = settings.notify_desktop; renderPhone();
     $('d-provider').value = settings.provider; $('d-key').value = settings.twelve_key;
     $('sys-auto').checked = settings.autostart;
   }
@@ -414,13 +422,40 @@
   for (const [el, k] of Object.entries(RULES)) $(el).onchange = e => alarmPatch({ [k]: e.target.checked });
   $('a-plan-day').onchange = e => alarmPatch({ savings_day: Number(e.target.value) });
   $('n-desktop').onchange = e => save({ notify_desktop: e.target.checked });
-  $('n-ntfy').onchange = e => save({ ntfy: e.target.checked });
-  $('n-url').onchange = e => save({ ntfy_url: e.target.value.trim() });
+  // phone: "Link phone" shows a QR code; the phone page reports in through ntfy and the core turns phone push on
+  let phoneWait = null;
+  const phoneStatus = (t, err = '') => { const st = $('n-status'); st.textContent = t || ' '; st.title = err; };
+  function renderPhone() {
+    const linked = settings.ntfy && !!settings.ntfy_url, waiting = !!phoneWait;
+    $('n-on').hidden = !linked; $('n-off').hidden = linked; $('n-qr').hidden = linked || !waiting;
+    $('n-link').textContent = waiting ? 'Cancel' : 'Link phone';
+  }
+  function stopPhoneWait() { clearInterval(phoneWait?.timer); phoneWait = null; renderPhone(); }
+  $('n-link').onclick = async () => {
+    if (phoneWait) { stopPhoneWait(); phoneStatus(''); return; }
+    await flushSave();
+    let qr;
+    try { qr = await A.invoke('phone_link'); } catch (e) { phoneStatus('Could not make the QR code.', String(e)); return; }
+    $('n-qr-img').innerHTML = qr.svg;
+    const since = Math.floor(Date.now() / 1000) - 5, until = Date.now() + 15 * 60e3;
+    phoneWait = { timer: setInterval(async () => {
+      if (Date.now() > until) { stopPhoneWait(); phoneStatus('Not linked yet. Click Link phone to try again.'); return; }
+      try {
+        if (await A.invoke('phone_linked', { since })) { stopPhoneWait(); phoneStatus('Linked. Alerts now reach your phone too.'); }
+      } catch (e) { phoneStatus('Waiting for your phone (offline?)', String(e)); }
+    }, 3000) };
+    phoneStatus('Waiting for your phone…');
+    renderPhone();
+  };
   $('n-test').onclick = async () => {
-    const st = $('n-status');
-    st.textContent = 'Sending…'; st.title = '';
-    try { await A.invoke('test_ntfy', { url: $('n-url').value.trim() }); st.textContent = 'Sent. Check your phone.'; }
-    catch (e) { st.textContent = 'Push failed. Check the topic URL.'; st.title = String(e); }
+    phoneStatus('Sending…');
+    try { await A.invoke('test_ntfy', { url: settings.ntfy_url }); phoneStatus('Sent. Check your phone.'); }
+    catch (e) { phoneStatus('Push failed. Check the connection.', String(e)); }
+  };
+  $('n-unlink').onclick = async () => {
+    await flushSave();
+    try { await A.invoke('phone_unlink'); phoneStatus('Unlinked. Your phone gets no more alerts.'); }
+    catch (e) { phoneStatus('Could not unlink.', String(e)); }
   };
   $('d-provider').onchange = e => save({ provider: e.target.value });
   $('d-key').onchange = e => save({ twelve_key: e.target.value.trim() });
@@ -496,6 +531,7 @@
     if (list || levels) renderList();
     if (list) sync();   // only the added, removed or moved cards change
     if (list || !same(s.removed, prev.removed)) addBox.refresh();
+    if (s.ntfy !== prev.ntfy || s.ntfy_url !== prev.ntfy_url) renderPhone();
   });
   A.listen('alarm', async () => { await refreshAlarms(); for (const m of members) load(m, false); });
   A.listen('alarms-read', refreshAlarms);
@@ -519,6 +555,7 @@
       e.preventDefault();
       undoRemove([...ghosts.keys()].at(-1));
     } else if (e.key === 'Escape' && isOpen()) open(false);
+    else if (k === 'r' && !e.ctrlKey && !e.metaKey && !e.altKey && !isOpen() && !document.activeElement?.matches?.('input, textarea, select')) resetView();
   });
   document.addEventListener('kit:themechange', () => {
     for (const m of members) {

@@ -75,6 +75,7 @@ impl Provider for Yahoo {
     fn candles<'a>(&'a self, http: &'a reqwest::Client, inst: &'a Instrument, res: Res, from: i64, to: i64) -> BoxFut<'a, Vec<Bar>> {
         Box::pin(async move {
             let interval = match res {
+                Res::M5 => "5m",
                 Res::M15 => "15m",
                 Res::H1 => "60m",
                 Res::D1 => "1d",
@@ -875,6 +876,7 @@ impl Provider for TwelveData {
     fn candles<'a>(&'a self, http: &'a reqwest::Client, inst: &'a Instrument, res: Res, from: i64, to: i64) -> BoxFut<'a, Vec<Bar>> {
         Box::pin(async move {
             let interval = match res {
+                Res::M5 => "5min",
                 Res::M15 => "15min",
                 Res::H1 => "1h",
                 Res::D1 => "1day",

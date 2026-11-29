@@ -418,6 +418,47 @@ async fn test_ntfy(core: State<'_, Core>, url: String) -> Result<(), String> {
     notify::test_ntfy(&core.http, url).await.map_err(|e| e.to_string())
 }
 
+#[derive(Serialize)]
+struct PhoneLink {
+    link: String,
+    svg: String,
+}
+
+/// The QR code for linking a phone; the topic is created on first use.
+#[tauri::command]
+fn phone_link(app: AppHandle, core: State<'_, Core>) -> Result<PhoneLink, String> {
+    if core.settings().ntfy_url.trim().is_empty() {
+        update_settings(&app, &core, "", |s| {
+            s.ntfy_url = notify::new_topic();
+            true
+        })?;
+    }
+    let link = notify::phone_link(&core.settings().ntfy_url);
+    let svg = notify::qr_svg(&link).map_err(|e| e.to_string())?;
+    Ok(PhoneLink { link, svg })
+}
+
+/// Polled while the QR code shows: true once the phone page has reported in, and phone push is then on.
+#[tauri::command]
+async fn phone_linked(app: AppHandle, core: State<'_, Core>, since: i64) -> Result<bool, String> {
+    let url = core.settings().ntfy_url;
+    if url.trim().is_empty() || !notify::linked_since(&core.http, &url, since).await.map_err(|e| e.to_string())? {
+        return Ok(false);
+    }
+    let _ = update_settings(&app, &core, "", |s| !std::mem::replace(&mut s.ntfy, true));
+    Ok(true)
+}
+
+/// Stop phone push and retire the topic, so the old phone gets nothing more.
+#[tauri::command]
+fn phone_unlink(app: AppHandle, core: State<'_, Core>) -> Result<(), String> {
+    update_settings(&app, &core, "", |s| {
+        s.ntfy = false;
+        s.ntfy_url = String::new();
+        true
+    })
+}
+
 #[tauri::command]
 fn win_pin(app: AppHandle, core: State<'_, Core>, on: bool) -> Result<(), String> {
     apply_pin(&app, on);
@@ -918,6 +959,9 @@ pub fn run() {
             clear_ticker,
             open_data_folder,
             test_ntfy,
+            phone_link,
+            phone_linked,
+            phone_unlink,
             win_pin,
             win_hide,
             open_desk,

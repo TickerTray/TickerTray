@@ -6,11 +6,11 @@
   const LWC = window.LightweightCharts;
 
   // Candle sizes: longest range in days (owner decision 2026-11-29), widget span in days, the range presets and the candle each picks.
-  const CANDLES = ['15m', '1H', '4H', '1D', '1W'];
-  const CAP = { '15m': 31, '1H': 365, '4H': 365, '1D': 1830, '1W': Infinity };
-  const W_SPAN = { '15m': 1, '1H': 7, '4H': 31, '1D': 92, '1W': 365 };
+  const CANDLES = ['5m', '15m', '1H', '4H', '1D', '1W'];
+  const CAP = { '5m': 31, '15m': 31, '1H': 365, '4H': 365, '1D': 1830, '1W': Infinity };
+  const W_SPAN = { '5m': 1, '15m': 1, '1H': 7, '4H': 31, '1D': 92, '1W': 365 };
   const RANGES = { '1D': [1, '15m'], '1W': [7, '1H'], '1M': [31, '1H'], '3M': [92, '4H'], '1Y': [365, '1D'], '5Y': [1830, '1W'] };
-  const BASE = { '15m': '15m', '1H': '1h', '4H': '1h', '1D': '1d', '1W': '1d' };
+  const BASE = { '5m': '5m', '15m': '15m', '1H': '1h', '4H': '1h', '1D': '1d', '1W': '1d' };
 
   const eur = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
   // Price in the ticker's own currency (the core reads it from the provider). Two decimals, more for prices below 1
@@ -288,6 +288,7 @@
     }
 
     function render() {
+      const before = listEl.offsetHeight;
       rows = [];
       const html = [];
       const sel = r => { const i = rows.push(r) - 1;
@@ -324,6 +325,10 @@
         if (st.offline) note('Offline. Search needs a connection.');
       }
       listEl.innerHTML = html.join('');
+      // no layout jumps while searching (owner): from the first letter on, the list keeps the tallest height it has had,
+      // so the sections below stay put; an empty field lets it take its natural height again
+      if (st.mode === 'empty') listEl.style.minHeight = '';
+      else listEl.style.minHeight = Math.max(before, parseFloat(listEl.style.minHeight) || 0, listEl.offsetHeight) + 'px';
       hi = rows.length ? Math.max(0, Math.min(hi, rows.length - 1)) : -1;
       mark(false);
       // Enter pressed before the first results arrived takes the first row as soon as there is one
