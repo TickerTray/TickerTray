@@ -22,7 +22,7 @@
         "decorations": false,
         "resizable": true,
         "skipTaskbar": true,
-        "alwaysOnTop": true,
+        "alwaysOnTop": false,
         "transparent": true,
         "shadow": false,
         "visible": false

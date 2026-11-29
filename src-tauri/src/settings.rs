@@ -103,7 +103,7 @@ impl Default for Settings {
             provider: "yahoo".into(),
             twelve_key: String::new(),
             autostart: false,
-            widget_pinned: true,
+            widget_pinned: false,
             widget_visible: true,
             first_run: true,
         }

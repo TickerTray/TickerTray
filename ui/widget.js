@@ -37,8 +37,14 @@
   const widgetEl = document.querySelector('.widget');
   let hovering = false;
   const crosshair = on => members.forEach(m => m.chart.applyOptions({ crosshair: { vertLine: { visible: on } } }));
-  const leave = () => { hovering = false; widgetEl.classList.remove('hover'); bus.clearAll(); crosshair(false); pillEl.hidden = true; };
-  widgetEl.addEventListener('mousemove', () => { if (!hovering) { hovering = true; widgetEl.classList.add('hover'); crosshair(true); } });
+  const leave = () => { hovering = false; bus.clearAll(); crosshair(false); pillEl.hidden = true; };
+  widgetEl.addEventListener('mousemove', () => { if (!hovering) { hovering = true; crosshair(true); } });
+  // The top bar and the time axis open only while the window has focus (a click on the widget), never on mere hover:
+  // a widget on the desktop must not jump open whenever the mouse crosses it. Clicking elsewhere closes them.
+  const setActive = on => widgetEl.classList.toggle('active', on);
+  window.addEventListener('focus', () => setActive(true));
+  window.addEventListener('blur', () => setActive(false));
+  window.__TAURI__.window.getCurrentWindow().onFocusChanged(e => setActive(!!e.payload)).catch(() => {});
   widgetEl.addEventListener('mouseleave', leave);
   A.listen('pointer-left', leave);
 
@@ -117,12 +123,13 @@
   // stays the user's. The bars are transparent at rest, so only the rows card is seen.
   function fitHeight() {
     const gap = parseFloat(getComputedStyle(widgetEl).rowGap) || 0;
-    const rowH = rowsEl.firstElementChild?.getBoundingClientRect().height || 0;
+    // the real content height of the rows (sub-pixel rows and the missing last separator included), plus 1 px slack
+    // so rounding never leaves the rows a pixel short
     const card = getComputedStyle(document.querySelector('.w-card'));
     const h = document.querySelector('.w-head').offsetHeight + document.querySelector('.w-foot').offsetHeight + 2 * gap
-      + parseFloat(card.paddingTop) + parseFloat(card.paddingBottom) + rowH * Math.max(1, members.length);
+      + parseFloat(card.paddingTop) + parseFloat(card.paddingBottom) + rowsEl.scrollHeight + 1;
     const target = Math.min(Math.ceil(h), Math.round(screen.availHeight * .8));
-    if (Math.abs(target - innerHeight) > 2) {
+    if (target > innerHeight || target < innerHeight - 2) {
       const T = window.__TAURI__;
       T.window.getCurrentWindow().setSize(new T.dpi.LogicalSize(innerWidth, target)).catch(e => console.warn('fit', e));
     }

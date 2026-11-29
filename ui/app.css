@@ -11,10 +11,15 @@ html, body { height: 100%; }
 /* ---------------- widget window: transparent; three stacked cards. At rest only the rows card shows; on hover the top
    bar appears above it and the time axis below it, never over the charts, and nothing moves. */
 html.widget-root, body.widget-page { margin: 0; overflow: hidden; background: transparent; }
-.widget { --gap: 6px; display: flex; flex-direction: column; gap: var(--gap); height: 100vh; box-sizing: border-box; }
+/* On hover the three parts join into one card (no gaps, owner: separate cards looked broken up): the outer corners stay
+   round, the joints go square. At rest only the rows card shows, fully round. */
+.widget { display: flex; flex-direction: column; gap: 0; height: 100vh; box-sizing: border-box; }
+.widget.active .w-card { border-radius: 0; }
+.widget.active .w-head { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
+.widget.active .w-foot { border-top-left-radius: 0; border-top-right-radius: 0; }
 .w-head, .w-foot { flex: none; background: var(--raised); opacity: 0; pointer-events: none; transition: opacity .15s ease; }
-/* .hover is set by widget.js (mouse inside) and cleared on leave or when the core reports the cursor outside */
-.widget.hover :is(.w-head, .w-foot), .w-head:focus-within { opacity: 1; pointer-events: auto; }
+/* .active is set by widget.js while the widget window has focus (it was clicked); hovering alone opens nothing (owner) */
+.widget.active :is(.w-head, .w-foot), .w-head:focus-within { opacity: 1; pointer-events: auto; }
 .w-head { display: flex; align-items: center; gap: .5rem; padding: .35rem; border-radius: calc(var(--radius) + .35rem); }
 .w-grip { flex: 1 1 auto; align-self: stretch; min-width: .5rem; }
 .w-tools { display: flex; gap: .3rem; }
@@ -22,7 +27,8 @@ html.widget-root, body.widget-page { margin: 0; overflow: hidden; background: tr
 #w-pin[aria-pressed="true"] { background: var(--control-on); color: var(--on-control); }
 /* equal padding on all four sides (kit rule), so the first and last row keep their distance from the rounded edge */
 .w-card { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; padding: var(--space); border-radius: var(--radius-outer); background: var(--raised); }
-.w-rows { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
+.w-rows { flex: 0 1 auto; min-height: 0; overflow-y: auto; scrollbar-width: none; display: flex; flex-direction: column; }
+.w-rows::-webkit-scrollbar { display: none; } /* the widget never shows a scrollbar; beyond 80 % of the screen the wheel still scrolls */
 /* fixed row geometry as in the mockup: the chart has a fixed height (an autosized chart in a growing row grows forever) */
 /* the only lines in the widget: one hairline between rows (the charts themselves draw none) */
 .w-row { display: grid; grid-template-columns: 7.4rem minmax(0, 1fr); align-items: center; gap: .5rem; flex: none; height: 3.1rem; border-bottom: 1px solid var(--line); box-sizing: border-box; }
