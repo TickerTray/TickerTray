@@ -61,17 +61,16 @@ All three systems are built by the GitHub Actions workflow `build` (start it by 
 
 ## How it works
 
-| Part | What |
-|---|---|
-| `src-tauri/src/store.rs` | SQLite candle store with the time spans already fetched, so only missing bars are downloaded |
-| `src-tauri/src/providers.rs` | `Provider` trait: Yahoo Finance (no key) and Twelve Data (free key) as fallback |
-| `src-tauri/src/series.rs` | candle sizes, range limits, 4-hour and weekly candles, Xetra trading hours |
-| `src-tauri/src/indicators.rs` | SMA, Bollinger, RSI, shared by charts and alarms |
-| `src-tauri/src/alarms.rs` | alarm rules with hysteresis and an alarm log |
-| `src-tauri/src/notify.rs` | `Notifier` trait: desktop notification, ntfy push |
-| `src-tauri/src/lib.rs` | commands, refresh scheduler, tray, widget and desk windows |
-| `ui/` | widget and chart desk pages (Lightweight Charts) |
-| `site/` | the website (GitHub Pages) |
-| `docs/` | product requirements and plan |
+The Rust core lives in `src-tauri/src`:
+
+- `store.rs`: SQLite candle store that remembers which time spans it has, so only missing bars are downloaded
+- `providers.rs`: Yahoo Finance (no key), with Twelve Data (free key) as fallback
+- `series.rs`: candle sizes, range limits, 4-hour and weekly candles, trading hours
+- `indicators.rs`: SMA, Bollinger Bands and RSI, shared by charts and alerts
+- `alarms.rs`: alert rules with hysteresis and an alert log
+- `notify.rs`: desktop notifications and ntfy push
+- `lib.rs`: commands, refresh scheduler, tray, widget and desk windows
+
+The widget and chart desk pages are in `ui`, the website in `site`, and the product requirements in `docs`.
 
 Built with [Tauri 2](https://tauri.app) and [TradingView Lightweight Charts](https://www.tradingview.com/lightweight-charts/). Market data from Yahoo Finance; prices can be delayed. Not investment advice.
