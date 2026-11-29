@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <title>TickerTray: live stock and ETF charts in your system tray (free, Windows, macOS, Linux)</title>
-<meta name="description" content="TickerTray is a free, open-source desktop app that keeps live candlestick charts of your ETFs, stocks and indices in the system tray: an always-on-top widget, synced multi-chart desk, RSI and moving averages, and buy-the-dip alerts. Windows, macOS, Linux.">
+<meta name="description" content="TickerTray is a free, open-source desktop app that keeps live candlestick charts of your ETFs, stocks and indices in a small widget and the system tray: synced multi-chart desk, RSI and moving averages, and buy-the-dip alerts. Windows, macOS, Linux.">
 <meta name="keywords" content="stock ticker app, ETF tracker, system tray stock ticker, menu bar stock app, desktop stock widget, live stock charts, candlestick chart app, MSCI World tracker, buy the dip alert, RSI alert, free stock tracker Windows, stock widget macOS, stock ticker Linux">
 <link rel="canonical" href="https://tebjan.github.io/TickerTray/">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
@@ -14,11 +14,11 @@
 <meta property="og:title" content="TickerTray: live stock and ETF charts in your system tray">
 <meta property="og:description" content="Free desktop widget with live candlestick charts, synced multi-chart desk, indicators and buy-the-dip alerts. Windows, macOS, Linux.">
 <meta property="og:url" content="https://tebjan.github.io/TickerTray/">
-<meta property="og:image" content="https://tebjan.github.io/TickerTray/img/hero.png">
+<meta property="og:image" content="https://tebjan.github.io/TickerTray/img/desk-dark.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="TickerTray: live stock and ETF charts in your system tray">
 <meta name="twitter:description" content="Free desktop widget with live candlestick charts, synced charts, indicators and buy-the-dip alerts.">
-<meta name="twitter:image" content="https://tebjan.github.io/TickerTray/img/hero.png">
+<meta name="twitter:image" content="https://tebjan.github.io/TickerTray/img/desk-dark.png">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -26,11 +26,11 @@
   "name": "TickerTray",
   "applicationCategory": "FinanceApplication",
   "operatingSystem": "Windows 10, Windows 11, macOS, Linux",
-  "description": "Live candlestick charts of ETFs, stocks and indices in the system tray: always-on-top widget, synced multi-chart desk, indicators (SMA, Bollinger Bands, RSI, volume) and buy-the-dip alerts with desktop and phone notifications.",
+  "description": "Live candlestick charts of ETFs, stocks and indices in a desktop widget and the system tray: synced multi-chart desk, indicators (SMA, Bollinger Bands, RSI, volume) and buy-the-dip alerts with desktop and phone notifications.",
   "url": "https://tebjan.github.io/TickerTray/",
   "downloadUrl": "https://github.com/tebjan/TickerTray/releases/latest",
-  "image": "https://tebjan.github.io/TickerTray/img/hero.png",
-  "screenshot": ["https://tebjan.github.io/TickerTray/img/widget.png", "https://tebjan.github.io/TickerTray/img/desk.png"],
+  "image": "https://tebjan.github.io/TickerTray/img/desk-dark.png",
+  "screenshot": ["https://tebjan.github.io/TickerTray/img/widget-rest-dark.png", "https://tebjan.github.io/TickerTray/img/desk-dark.png", "https://tebjan.github.io/TickerTray/img/desk-light.png"],
   "softwareVersion": "0.1.0",
   "fileSize": "3MB",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
@@ -53,133 +53,160 @@
   ]
 }
 </script>
-<link rel="stylesheet" href="kit.css">
+<script>
+  // mode before first paint: a stored choice wins, otherwise the OS decides; data-scheme always holds the result (for the screenshots)
+  (() => { let m = null; try { m = localStorage.getItem('mode'); } catch {}
+    const r = document.documentElement, os = matchMedia('(prefers-color-scheme: light)');
+    const apply = () => { if (m === 'light' || m === 'dark') r.dataset.mode = m; else delete r.dataset.mode; r.dataset.scheme = m === 'light' || m === 'dark' ? m : os.matches ? 'light' : 'dark'; };
+    apply(); os.addEventListener('change', apply); window.setMode = v => { m = v; try { v === 'system' ? localStorage.removeItem('mode') : localStorage.setItem('mode', v); } catch {} apply(); }; })();
+</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Wix+Madefor+Display:wght@500;600&family=Wix+Madefor+Text:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="site.css">
-<script src="kit.js"></script>
 </head>
 <body>
-<header class="site-header">
-  <a class="brand" href="./"><img src="favicon.svg" alt="" width="26" height="26"><span class="wordmark">TICKERTRAY</span></a>
-  <div class="header-end">
-    <nav><a href="#features">Features</a><a href="#alerts">Alerts</a><a href="#faq">FAQ</a><a href="https://github.com/tebjan/TickerTray">GitHub</a></nav>
-    <div data-kit-theme-select></div>
+<header class="slab">
+  <div class="container">
+    <a class="mark" href="./"><img src="favicon.svg" alt="" width="28" height="28">TickerTray</a>
+    <nav aria-label="Page"><a href="#look">The app</a><a href="#alerts">Alerts</a><a href="#get">Download</a><a href="https://github.com/tebjan/TickerTray">GitHub</a></nav>
+    <div class="modes" role="group" aria-label="Colour mode">
+      <button type="button" data-set="light" aria-label="Light"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1v1.6M8 13.4V15M1 8h1.6M13.4 8H15M3 3l1.1 1.1M11.9 11.9 13 13M3 13l1.1-1.1M11.9 4.1 13 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+      <button type="button" data-set="system" aria-label="System"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 14h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
+      <button type="button" data-set="dark" aria-label="Dark"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.6A5.8 5.8 0 0 1 6.4 2.5a5.8 5.8 0 1 0 7.1 7.1Z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/></svg></button>
+    </div>
   </div>
 </header>
 
-<main class="site">
-  <div class="hero">
-    <span class="eyebrow">Free · open source · Windows, macOS, Linux</span>
-    <h1>Your stocks and ETFs, <em>always in sight.</em></h1>
-    <p class="lede">TickerTray keeps live candlestick charts of everything you hold in a small widget on your desktop and in the system tray. Synced charts, indicators and buy-the-dip alerts, in a 3 MB app.</p>
-    <div class="cta">
-      <a id="dl" class="hb-action big pill" href="https://github.com/tebjan/TickerTray/releases/latest">
-        <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M8 2v8m0 0L4.5 6.5M8 10l3.5-3.5M3 13h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
-        <span id="dl-label">Download TickerTray</span>
-      </a>
-      <a class="hb-action hb-action--secondary big pill" href="https://github.com/tebjan/TickerTray">View on GitHub</a>
-    </div>
-    <p class="others">Also for <a data-os="win" href="https://github.com/tebjan/TickerTray/releases/latest">Windows</a> · <a data-os="mac" href="https://github.com/tebjan/TickerTray/releases/latest">macOS</a> · <a data-os="linux" href="https://github.com/tebjan/TickerTray/releases/latest">Linux</a></p>
-    <p class="facts" id="facts">No account · no tracking · data stays on your computer</p>
-    <div class="frame"><img src="img/hero.png" alt="TickerTray chart desk with synced candlestick charts, SMA, volume and RSI" width="1600" height="1000"></div>
-  </div>
-
-  <section class="block" id="features">
-    <h2 class="title">Everything you need to watch the market. Nothing you don't.</h2>
-    <p class="sub">Built for long-term investors who want to see their ETFs at a glance and catch the dips, without a trading platform in their face all day.</p>
-    <div class="cards">
-      <div class="card"><h3><span class="dot"></span>Live widget</h3><p>Every ticker as a mini candlestick chart on one shared time axis. Pin it on top or tuck it into the tray.</p></div>
-      <div class="card"><h3><span class="dot"></span>Synced chart desk</h3><p>One full-width chart per ticker. Zoom, scroll, crosshair and timeframe move all of them together, or unlink one.</p></div>
-      <div class="card"><h3><span class="dot"></span>1 day to 5 years</h3><p>15-minute to weekly candles. Each range picks the right candle size, so a 5-year view never drowns in noise.</p></div>
-      <div class="card"><h3><span class="dot"></span>Indicators</h3><p>SMA 50 and 200, Bollinger Bands, RSI and volume, with TradingView-style charts.</p></div>
-      <div class="card"><h3><span class="dot"></span>Buy-the-dip alerts</h3><p>52-week drawdown, unusual drops, RSI oversold and your own price levels, on desktop and phone.</p></div>
-      <div class="card"><h3><span class="dot"></span>Instant and frugal</h3><p>A local candle store opens charts at once and downloads only missing bars. Pauses outside trading hours.</p></div>
+<main>
+  <section class="hero">
+    <div class="hero__photo"><img src="img/vallee-brouillard-1920.jpg" alt="" width="1920" height="1280"></div>
+    <div class="hero__scrim"></div>
+    <div class="container">
+      <div>
+        <h1>Your ETFs, always in sight.</h1>
+        <p class="lead">Live candlestick charts on your desktop, and alerts when to buy.</p>
+        <div class="actions">
+          <a id="dl" class="btn" href="https://github.com/tebjan/TickerTray/releases/latest"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8m0 0L4.5 6.5M8 10l3.5-3.5M3 13h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="dl-label">Download, free</span></a>
+          <a class="ghost" href="https://github.com/tebjan/TickerTray">Source on GitHub</a>
+        </div>
+      </div>
+      <div class="glass hero__product">
+        <div data-slot="widget" data-alt="The TickerTray widget at rest: five ETFs as mini candlestick charts" style="aspect-ratio: 570 / 407"><img class="for-dark" src="img/widget-rest-dark.png" alt="The TickerTray widget at rest: MSCI World, FTSE All-World, EM IMI, S&amp;P 500 and Nasdaq 100 as mini candlestick charts with their change" width="570" height="407"><img class="for-light" src="img/widget-rest-light.png" alt="The TickerTray widget at rest in light mode" width="570" height="407"></div>
+      </div>
     </div>
   </section>
 
-  <section class="block split">
-    <div>
-      <h2 class="title">A widget that stays out of your way</h2>
-      <p class="sub">At rest it is just your charts. Move the mouse over it and the candle sizes and buttons appear above, the time axis below.</p>
-      <ul class="ticks">
-        <li>Change since the start of the visible window, per ticker</li>
-        <li>15m, 1H, 4H, 1D and 1W candles</li>
-        <li>Always on top, or hidden in the tray with one click</li>
-        <li>A yellow dot when an alert fired</li>
-      </ul>
-    </div>
-    <div class="frame"><img src="img/widget.png" alt="TickerTray desktop widget with five ETFs: MSCI World, FTSE All-World, EM IMI, S&amp;P 500, Nasdaq 100" width="760" height="560" loading="lazy"></div>
+  <section class="tally container" aria-labelledby="tally-h">
+    <h2 id="tally-h">Small app, whole market.</h2>
+    <dl>
+      <div><dt>3<small> MB</small></dt><dd>installer, on the system web view</dd></div>
+      <div><dt>5</dt><dd>candle sizes, 15 minutes to a week</dd></div>
+      <div><dt>6</dt><dd>ranges, one day to five years</dd></div>
+      <div><dt>0</dt><dd>accounts, ads or trackers</dd></div>
+    </dl>
   </section>
 
-  <section class="block split rev">
-    <div class="frame"><img src="img/desk.png" alt="TickerTray chart desk: synced candlestick charts with SMA, volume and RSI" width="1400" height="900" loading="lazy"></div>
-    <div>
-      <h2 class="title">The chart desk, when you want the full picture</h2>
-      <p class="sub">One click turns the widget into a full window of charts, and back.</p>
-      <ul class="ticks">
-        <li>Range presets 1D, 1W, 1M, 3M, 1Y, 5Y</li>
-        <li>Linked or independent charts</li>
-        <li>Candles, line or area; light and dark theme</li>
-        <li>Add any symbol by name, ticker or ISIN</li>
-      </ul>
+  <section class="moments" id="look" aria-labelledby="look-h">
+    <div class="container">
+      <div>
+        <h2 id="look-h">Quiet until you need it.</h2>
+        <ul class="tour" role="tablist" aria-label="Views">
+          <li><button type="button" role="tab" aria-selected="true" data-view="rest">At rest<span class="line">Just your charts and the change.</span></button></li>
+          <li><button type="button" role="tab" aria-selected="false" data-view="open">Clicked<span class="line">Candle sizes above, time below.</span></button></li>
+          <li><button type="button" role="tab" aria-selected="false" data-view="desk">The desk<span class="line">Every chart full width, synced.</span></button></li>
+        </ul>
+      </div>
+      <div class="glass pane" role="tabpanel">
+        <div data-slot="tour" data-alt="One view of TickerTray"><img class="for-dark" src="img/widget-rest-dark.png" alt="The widget at rest" width="570" height="407"><img class="for-light" src="img/widget-rest-light.png" alt="The widget at rest" width="570" height="407"></div>
+      </div>
     </div>
   </section>
 
-  <section class="block" id="alerts">
-    <h2 class="title">Alerts that tell you when to buy</h2>
-    <p class="sub">Checked on daily candles after every refresh, even with every window closed. Each alert fires once and re-arms when the condition clears.</p>
-    <div class="cards">
-      <div class="card"><h3>Below the 52-week high</h3><p>10, 15 or 20 percent, or your own levels.</p></div>
-      <div class="card"><h3>Unusual daily drop</h3><p>A fall of two standard deviations of the last year's daily moves.</p></div>
-      <div class="card"><h3>RSI oversold</h3><p>RSI(14) below 30, re-arms above 35.</p></div>
-      <div class="card"><h3>Your price level</h3><p>Set a price per ticker and get notified when it is reached.</p></div>
+  <section class="alarms" id="alerts" aria-labelledby="alerts-h">
+    <div class="container">
+      <div>
+        <h2 id="alerts-h">It tells you when to buy.</h2>
+        <p class="lead">Drawdown from the 52-week high, unusual drops, RSI oversold, your own price.</p>
+        <p class="via">On your desktop, and on your phone through <a href="https://ntfy.sh">ntfy</a>.</p>
+      </div>
+      <div class="glass run">
+        <table>
+          <caption class="sr-only">Alerts this week</caption>
+          <tbody>
+            <tr><td>EM IMI</td><td class="level">14.7 % below high</td><td class="state">Fired</td></tr>
+            <tr><td>MSCI World</td><td class="level">RSI and drawdown</td><td class="state off">Watching</td></tr>
+            <tr><td>S&amp;P 500</td><td class="level">RSI and drawdown</td><td class="state off">Watching</td></tr>
+            <tr><td>FTSE All-World</td><td class="level">RSI and drawdown</td><td class="state off">Watching</td></tr>
+          </tbody>
+        </table>
+        <p class="open">Nasdaq 100 is 12.8 % below its 52-week high <b>New</b></p>
+      </div>
     </div>
-    <p class="sub" style="margin-top:1.5rem">Delivered as a desktop notification and, if you like, as a push message on your phone through the free <a href="https://ntfy.sh">ntfy</a> app.</p>
   </section>
 
-  <section class="block faq" id="faq">
-    <h2 class="title">Questions</h2>
-    <details class="hb-disclosure"><summary>Is TickerTray free?</summary><p>Yes. It is free and open source, with no account, no ads and no tracking.</p></details>
-    <details class="hb-disclosure"><summary>Which stocks and ETFs can I track?</summary><p>Any symbol Yahoo Finance knows: ETFs such as MSCI World, FTSE All-World, S&amp;P 500 and Nasdaq 100 (popular UCITS ETFs on Xetra are preset), stocks, indices and crypto. Search by name, ticker or ISIN.</p></details>
-    <details class="hb-disclosure"><summary>Are the prices real-time?</summary><p>Prices come from Yahoo Finance and can be delayed by a few minutes depending on the exchange. TickerTray refreshes as often as the candle size needs and pauses outside trading hours.</p></details>
-    <details class="hb-disclosure"><summary>Does it work on Windows, macOS and Linux?</summary><p>Yes: the Windows system tray, the macOS menu bar and the Linux panel. The installer is about 3 MB and uses the system web view.</p></details>
-    <details class="hb-disclosure"><summary>Where is my data stored?</summary><p>Only on your computer: your ticker list, settings, alert log and a local candle store.</p></details>
-    <details class="hb-disclosure"><summary>macOS says the app is from an unidentified developer.</summary><p>The macOS build is not notarised yet. Open it the first time with right-click, Open.</p></details>
+  <section class="get" id="get" aria-labelledby="get-h">
+    <div class="container">
+      <div>
+        <h2 id="get-h">Free for every desktop.</h2>
+        <ul class="platforms">
+          <li><span><b>Windows</b><small>10 and 11, tray</small></span><a class="ghost" data-os="win" href="https://github.com/tebjan/TickerTray/releases/latest">Installer</a></li>
+          <li><span><b>macOS</b><small>Menu bar, Intel and Apple silicon</small></span><a class="ghost" data-os="mac" href="https://github.com/tebjan/TickerTray/releases/latest">Disk image</a></li>
+          <li><span><b>Linux</b><small>Panel, AppImage or deb</small></span><a class="ghost" data-os="linux" href="https://github.com/tebjan/TickerTray/releases/latest">AppImage</a></li>
+        </ul>
+      </div>
+      <figure class="glass">
+        <div data-slot="desk" data-alt="The TickerTray chart desk" data-fit="cover"><img class="for-dark" src="img/desk-dark.png" alt="The TickerTray chart desk in dark mode: synced candlestick charts with moving average and volume" width="2880" height="1800" loading="lazy"><img class="for-light" src="img/desk-light.png" alt="The TickerTray chart desk in light mode" width="2880" height="1800" loading="lazy"></div>
+      </figure>
+    </div>
   </section>
-
-  <div class="final">
-    <h2 class="title">Keep your portfolio in sight.</h2>
-    <p class="sub" style="margin:0 auto 1.6rem">Free download for Windows, macOS and Linux.</p>
-    <a class="hb-action big pill" id="dl2" href="https://github.com/tebjan/TickerTray/releases/latest">Download TickerTray</a>
-  </div>
 </main>
 
-<footer class="site-footer">
-  <span>TickerTray · free and open source · <a href="https://github.com/tebjan/TickerTray">GitHub</a></span>
-  <span>Charts by <a href="https://www.tradingview.com/">TradingView</a> Lightweight Charts · data from Yahoo Finance · not investment advice</span>
+<footer class="colophon">
+  <div class="container">
+    <p>TickerTray is free and open source. Charts by <a href="https://www.tradingview.com/lightweight-charts/">TradingView Lightweight Charts</a>, prices from Yahoo Finance. Not investment advice.</p>
+    <p data-credits>Photo: <a href="https://commons.wikimedia.org/wiki/File:Vallee-brouillard.jpg">Thomas Bresson</a> (CC BY 3.0, Wikimedia Commons)</p>
+  </div>
 </footer>
 
 <script>
-  // Download button: link the installer for this visitor's system from the latest GitHub release (fallback: releases page).
-  (async () => {
-    const ua = navigator.userAgent, plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
-    const os = /Mac/i.test(plat) || /Mac OS X/.test(ua) ? 'mac' : /Linux|X11/i.test(plat + ua) && !/Android/i.test(ua) ? 'linux' : /Win/i.test(plat + ua) ? 'win' : null;
-    const name = { win: 'Windows', mac: 'macOS', linux: 'Linux' };
-    const pick = { win: a => /setup\.exe$/i.test(a), mac: a => /\.dmg$/i.test(a), linux: a => /\.AppImage$/i.test(a) };
-    if (os) document.getElementById('dl-label').textContent = 'Download for ' + name[os];
-    try {
-      const r = await fetch('https://api.github.com/repos/tebjan/TickerTray/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
-      if (!r.ok) return;
-      const rel = await r.json();
-      const asset = k => (rel.assets || []).find(a => pick[k](a.name));
-      for (const a of document.querySelectorAll('[data-os]')) { const x = asset(a.dataset.os); if (x) a.href = x.browser_download_url; }
-      const mine = os && asset(os);
-      if (mine) {
-        document.getElementById('dl').href = mine.browser_download_url;
-        document.getElementById('dl2').href = mine.browser_download_url;
-        document.getElementById('facts').textContent = `Version ${rel.tag_name.replace(/^v/, '')} · ${(mine.size / 1048576).toFixed(1)} MB · no account · no tracking`;
-      }
-    } catch { /* offline or rate-limited: the buttons keep the releases page */ }
-  })();
+window.hallmarkSlots = (m) => { for (const [k, v] of Object.entries(m)) { const s = document.querySelector(`[data-slot="${k}"]`); if (!s) continue; const im = new Image(); im.src = typeof v === 'string' ? v : v.src; im.alt = (typeof v === 'object' && v.alt) || s.dataset.alt || ''; s.querySelectorAll(':scope > img').forEach((o) => o.remove()); s.prepend(im); } };
+
+// mode chooser
+const modeButtons = document.querySelectorAll('.modes button');
+const showMode = () => { let m = null; try { m = localStorage.getItem('mode'); } catch {} m = m || 'system'; modeButtons.forEach(b => b.setAttribute('aria-pressed', String(b.dataset.set === m))); };
+modeButtons.forEach(b => b.addEventListener('click', () => { setMode(b.dataset.set); showMode(); }));
+showMode();
+
+// the tour: one pane, three views
+// each view has a dark and a light screenshot; the CSS shows the one for the page mode
+const views = { rest: ['widget-rest', 'The widget at rest', ''], open: ['widget-open', 'The widget clicked, with candle sizes above and the time axis below', ''], desk: ['desk', 'The chart desk with synced candlestick charts', 'cover'] };
+document.querySelectorAll('.tour button').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.tour button').forEach(x => x.setAttribute('aria-selected', String(x === b)));
+  const [name, alt, fit] = views[b.dataset.view];
+  const slot = document.querySelector('[data-slot="tour"]');
+  slot.dataset.fit = fit;
+  slot.querySelectorAll(':scope > img').forEach(o => o.remove());
+  for (const m of ['light', 'dark']) { const im = new Image(); im.className = `for-${m}`; im.src = `img/${name}-${m}.png`; im.alt = alt; slot.prepend(im); }
+}));
+
+// downloads: the installer for this visitor's system from the latest GitHub release (fallback: the releases page)
+(async () => {
+  const ua = navigator.userAgent, plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
+  const os = /Mac/i.test(plat) || /Mac OS X/.test(ua) ? 'mac' : /Linux|X11/i.test(plat + ua) && !/Android/i.test(ua) ? 'linux' : /Win/i.test(plat + ua) ? 'win' : null;
+  const name = { win: 'Windows', mac: 'macOS', linux: 'Linux' };
+  const pick = { win: a => /setup\.exe$/i.test(a), mac: a => /\.dmg$/i.test(a), linux: a => /\.AppImage$/i.test(a) };
+  if (os) document.getElementById('dl-label').textContent = `Download for ${name[os]}`;
+  try {
+    const r = await fetch('https://api.github.com/repos/tebjan/TickerTray/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) return;
+    const rel = await r.json();
+    const asset = k => (rel.assets || []).find(a => pick[k](a.name));
+    for (const a of document.querySelectorAll('[data-os]')) { const x = asset(a.dataset.os); if (x) a.href = x.browser_download_url; }
+    const mine = os && asset(os);
+    if (mine) document.getElementById('dl').href = mine.browser_download_url;
+  } catch { /* offline or rate-limited: the links keep the releases page */ }
+})();
 </script>
 </body>
 </html>

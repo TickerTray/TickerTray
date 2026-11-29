@@ -4,7 +4,7 @@
 
 **Website and downloads:** https://tebjan.github.io/TickerTray/
 
-![TickerTray widget and chart desk](site/img/hero.png)
+![TickerTray chart desk](site/img/desk-dark.png)
 
 ## Features
 
