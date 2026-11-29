@@ -80,6 +80,8 @@ details.ms > summary {
   cursor: pointer;
 }
 details.ms > summary::-webkit-details-marker { display: none; }
+/* compact density: the same outer height as .seg.seg--compact (24 px buttons + 2 px track padding), for toolbars that mix them */
+details.ms.ms--compact > summary { height: 28px; padding: 0 .6rem; font-size: .72rem; gap: .35rem; }
 details.ms:not([aria-disabled="true"]) > summary:hover { background: var(--control-hover); }
 details.ms.on > summary, details.ms[open] > summary { background: var(--control-on); color: var(--on-control); }
 details.ms:is(.on, [open]):not([aria-disabled="true"]) > summary:hover { background: color-mix(in srgb, var(--control-on) 92%, var(--accent)); }
