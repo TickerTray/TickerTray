@@ -91,7 +91,7 @@ main { margin-inline: var(--space); padding: 0 0 var(--space); }
 .pm-inst li { min-height: 3rem; cursor: grab; }
 .pm-inst li.dragging { opacity: .5; }
 .pm-inst li:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius); }
-.pm-inst .pm-level { width: 5.6rem; flex: none; margin: 0; }
+.pm-inst .pm-level { width: 5.2rem; flex: none; margin: 0; }
 /* a removed row stays in place for a few seconds as a muted line with Undo */
 .pm-inst li.pm-ghost { cursor: default; }
 .pm-ghost .pm-name { color: var(--quiet); font-weight: 400; }
@@ -100,7 +100,12 @@ main { margin-inline: var(--space); padding: 0 0 var(--space); }
 .pm-line { font-size: .86rem; color: var(--ink-2); margin: 0; font-variant-numeric: tabular-nums; }
 .pm-wide { width: 100%; box-sizing: border-box; margin-top: .5rem; }
 .pm-sec > select { width: 100%; }
-.pm-alarms select { margin: 0; }
+.pm-alarms select { margin: 0; flex: none; width: auto; }
+/* rule rows: the checkbox sits at the name, the plain line under it wraps */
+.pm-alarms li { padding: .5rem 0; }
+.pm-alarms li label { align-items: flex-start; }
+.pm-alarms li input[type="checkbox"] { margin-top: .15rem; flex: none; }
+.pm-alarms .pm-os { white-space: normal; line-height: 1.35; }
 .pm-row { display: flex; align-items: center; gap: .5rem; margin-top: .5rem; }
 .pm-row[hidden] { display: none; }
 .pm-row .seg + .hb-action { --hb-action-size: 28px; }   /* same outer height as the compact segments beside it */

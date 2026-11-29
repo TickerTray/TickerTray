@@ -68,6 +68,19 @@
     }
   }
 
+  // Chart marker per alert rule: [short neutral label, is a rise]. Older rule names keep their markers; RSI has none.
+  const side = (v, what) => [(v >= 0 ? 'above ' : 'below ') + what, v >= 0];
+  const fromHigh = a => [`-${Math.round(a.value)} % from high`, false];
+  const yourPrice = up => () => ['your price', up];
+  const MARK = {
+    down_from_high: fromHigh, drawdown: fromHigh,
+    back_at_high: () => ['back at high', true],
+    unusual_day: a => [A.pct(a.value), a.value >= 0], drop: a => [A.pct(a.value), a.value >= 0],
+    big_week: a => [A.pct(a.value) + ' week', a.value >= 0], big_month: a => [A.pct(a.value) + ' month', a.value >= 0],
+    trend_month: a => side(a.value, '10-month avg'), avg200: a => side(a.value, '200-day avg'), sma200: () => ['below 200-day avg', false],
+    price_below: yourPrice(false), level: yourPrice(false), price_above: yourPrice(true),
+  };
+
   // Each chart packs its own bars without gaps (owner: a market's closed hours are noise); linked charts show the same
   // time window and move together through bar times (makeBus). Later data (a fill with older history, a refresh) keeps
   // the visible time window (keepView); a new candle or range sets it.
@@ -80,12 +93,15 @@
       A.setMain(m, bars, settings.chart_type);
       indicators(m, out);
     });
-    // alarm markers on the bar that contains the alarm's day
-    const markers = out.alarms.map(a => {
+    // alert markers on the bar that contains the alert's day: one neutral style for both directions, rises above
+    // the bar and falls below it
+    const markers = out.alarms.flatMap(a => {
+      const mk = MARK[a.rule]?.(a);
+      if (!mk) return [];
       let i = bars.length - 1;
       while (i > 0 && bars[i].t > a.bar_t) i--;
-      return { time: bars[i].t, position: 'belowBar', color: A.col('--energy'), shape: 'arrowUp', text: a.rule === 'drawdown' ? `-${Math.round(a.value)} % vs high` : a.rule === 'rsi' ? `RSI ${Math.round(a.value)}` : a.rule };
-    }).filter((x, i, arr) => arr.findIndex(y => y.time === x.time) === i).sort((a, b) => a.time - b.time);
+      return [{ time: bars[i].t, position: mk[1] ? 'aboveBar' : 'belowBar', color: A.col('--energy'), shape: 'circle', text: mk[0] }];
+    }).filter((x, i, arr) => arr.findIndex(y => y.time === x.time && y.text === x.text) === i).sort((a, b) => a.time - b.time);
     if (m.markers) m.markers.setMarkers(markers); else m.markers = A.LWC.createSeriesMarkers(m.main, markers);
     // every chart sets the same time window itself, so they line up; a chart added later takes the group's current window
     if (fresh) {
@@ -291,25 +307,33 @@
   function renderList() {
     // keep the focus (and the caret in a price field) across a re-render: the core updates the list while it is used
     const act = document.activeElement, li0 = listEl.contains(act) ? act.closest('li') : null;
-    const kept = li0 ? { id: li0.dataset.id, sel: ['pm-level', 'undo', 'rm'].find(c => act.classList.contains(c)), value: act.value, s: act.selectionStart, e: act.selectionEnd } : null;
+    const kept = li0 ? { id: li0.dataset.id, sel: ['pm-below', 'pm-above', 'undo', 'rm'].find(c => act.classList.contains(c)), value: act.value, s: act.selectionStart, e: act.selectionEnd } : null;
+    const priceField = (e, side, label) => {
+      const v = settings.alarms.levels[e.id]?.[side];
+      return `<input class="hb-field pm-level pm-${side}" type="text" inputmode="decimal" data-side="${side}" aria-label="${label} price for ${A.esc(e.name)}" title="${label}: alert when the price reaches it"
+        placeholder="${label}${e.currency ? ', ' + A.esc(e.currency) : ''}" value="${v != null ? A.num(v) : ''}">`;
+    };
     const items = settings.instruments.filter(i => !ghosts.has(i.id)).map(inst => ({ inst }));
     for (const g of [...ghosts.values()].sort((a, b) => a.pos - b.pos)) items.splice(Math.min(g.pos, items.length), 0, { inst: g.inst, ghost: true });
     listEl.innerHTML = items.map(({ inst: e, ghost }) => ghost
       ? `<li class="pm-ghost" data-id="${A.esc(e.id)}"><span class="pm-text"><span class="pm-name">${A.esc(e.full)}</span><span class="pm-os">Removed</span></span>
         <button class="hb-action hb-action--secondary hb-action--small undo" type="button" title="Undo (Ctrl+Z)">Undo</button></li>`
       : `<li draggable="true" tabindex="0" data-id="${A.esc(e.id)}" title="Drag or Alt+Up/Down to reorder"><span class="pm-text"><span class="pm-name">${A.esc(e.full)}</span><span class="pm-os">${A.esc(e.yahoo)}${e.isin ? ' · ' + e.isin : ''}</span></span>
-        <input class="hb-field pm-level" type="text" inputmode="decimal" aria-label="Price alert for ${A.esc(e.name)}" placeholder="${e.currency ? 'Alert, ' + A.esc(e.currency) : 'Alert price'}" value="${settings.alarms.levels[e.id] != null ? A.num(settings.alarms.levels[e.id]) : ''}">
+        ${priceField(e, 'below', 'Below')}${priceField(e, 'above', 'Above')}
         <button class="hb-action hb-action--secondary hb-action--small hb-action--icon rm" type="button" aria-label="Remove ${A.esc(e.full)}" title="Remove">${A.ICON.x}</button></li>`).join('');
     listEl.querySelectorAll('li').forEach(li => {
       const id = li.dataset.id;
       if (li.classList.contains('pm-ghost')) { li.querySelector('.undo').onclick = () => undoRemove(id); return; }
       li.querySelector('.rm').onclick = () => removeTicker(id);
-      li.querySelector('.pm-level').onchange = ev => {
-        const v = parseFloat(ev.target.value.replace(/\./g, '').replace(',', '.'));
+      // your own prices: an empty or unreadable field clears that side
+      li.querySelectorAll('.pm-level').forEach(f => f.onchange = ev => {
+        const v = A.parseNum(ev.target.value), side = ev.target.dataset.side;
+        const p = { ...(settings.alarms.levels[id] || {}) };
+        if (Number.isFinite(v) && v > 0) p[side] = v; else delete p[side];
         const levels = { ...settings.alarms.levels };
-        if (Number.isFinite(v) && v > 0) levels[id] = v; else delete levels[id];
+        if (p.below == null && p.above == null) delete levels[id]; else levels[id] = p;
         save({ alarms: { ...settings.alarms, levels } });
-      };
+      });
       li.onkeydown = ev => {
         if (ev.target !== li) return;
         if (ev.altKey && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown')) { ev.preventDefault(); const i = settings.instruments.findIndex(x => x.id === id); move(id, i + (ev.key === 'ArrowUp' ? -1 : 1)); listEl.querySelector(`li[data-id="${CSS.escape(id)}"]`)?.focus(); }
@@ -323,7 +347,7 @@
     if (kept) {
       const li = listEl.querySelector(`li[data-id="${CSS.escape(kept.id)}"]`), f = li && (kept.sel && li.querySelector('.' + kept.sel) || li);
       f?.focus();
-      if (f && kept.sel === 'pm-level') { f.value = kept.value; f.setSelectionRange(kept.s, kept.e); }
+      if (f && kept.sel?.startsWith('pm-')) { f.value = kept.value; f.setSelectionRange(kept.s, kept.e); }
     }
   }
   function move(id, to) {
@@ -374,24 +398,21 @@
 
   // alarms and delivery
   const $ = id => document.getElementById(id);
+  // one checkbox per rule (element id -> settings field); the automatic rules have no thresholds
+  const RULES = { 'a-down': 'down_from_high', 'a-back': 'back_at_high', 'a-day': 'unusual_day', 'a-big': 'big_move', 'a-trend': 'trend_month', 'a-avg200': 'avg200', 'a-plan': 'savings_plan' };
+  const ordinal = n => n + ({ 1: 'st', 2: 'nd', 3: 'rd', 21: 'st', 22: 'nd', 23: 'rd' }[n] || 'th');
+  $('a-plan-day').innerHTML = Array.from({ length: 28 }, (_, i) => `<option value="${i + 1}">${ordinal(i + 1)} of the month</option>`).join('');
   function bindAlarms() {
     const a = settings.alarms;
-    $('a-dd').checked = a.drawdown; $('a-dd-levels').value = a.drawdown_levels.join(',');
-    $('a-drop').checked = a.drop; $('a-drop-sigma').value = String(a.drop_sigma);
-    $('a-rsi').checked = a.rsi; $('a-rsi-level').value = String(a.rsi_level);
-    $('a-sma').checked = a.sma200;
+    for (const [el, k] of Object.entries(RULES)) $(el).checked = !!a[k];
+    $('a-plan-day').value = String(a.savings_day || 1);
     $('n-desktop').checked = settings.notify_desktop; $('n-ntfy').checked = settings.ntfy; $('n-url').value = settings.ntfy_url;
     $('d-provider').value = settings.provider; $('d-key').value = settings.twelve_key;
     $('sys-auto').checked = settings.autostart;
   }
   const alarmPatch = p => save({ alarms: { ...settings.alarms, ...p } });
-  $('a-dd').onchange = e => alarmPatch({ drawdown: e.target.checked });
-  $('a-dd-levels').onchange = e => alarmPatch({ drawdown_levels: e.target.value.split(',').map(Number) });
-  $('a-drop').onchange = e => alarmPatch({ drop: e.target.checked });
-  $('a-drop-sigma').onchange = e => alarmPatch({ drop_sigma: Number(e.target.value) });
-  $('a-rsi').onchange = e => alarmPatch({ rsi: e.target.checked });
-  $('a-rsi-level').onchange = e => alarmPatch({ rsi_level: Number(e.target.value) });
-  $('a-sma').onchange = e => alarmPatch({ sma200: e.target.checked });
+  for (const [el, k] of Object.entries(RULES)) $(el).onchange = e => alarmPatch({ [k]: e.target.checked });
+  $('a-plan-day').onchange = e => alarmPatch({ savings_day: Number(e.target.value) });
   $('n-desktop').onchange = e => save({ notify_desktop: e.target.checked });
   $('n-ntfy').onchange = e => save({ ntfy: e.target.checked });
   $('n-url').onchange = e => save({ ntfy_url: e.target.value.trim() });

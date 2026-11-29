@@ -28,6 +28,22 @@
   };
   const num = v => v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const pct = v => (v >= 0 ? '+' : '') + v.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
+  // A number the user typed: the machine's decimal mark and the other one both work ("95,5" and "95.5"). One mark
+  // that is not the machine's decimal mark and is followed by exactly three digits is a thousands separator.
+  const DEC = (1.5).toLocaleString().replace(/\d/g, '') || '.';
+  function parseNum(text) {
+    const s = String(text ?? '').replace(/[^\d.,-]/g, '');
+    if (!/\d/.test(s)) return NaN;
+    const c = s.lastIndexOf(','), p = s.lastIndexOf('.');
+    let dec;
+    if (c >= 0 && p >= 0) dec = c > p ? ',' : '.';
+    else if (c >= 0 || p >= 0) {
+      const sep = c >= 0 ? ',' : '.', parts = s.split(sep);
+      dec = parts.length > 2 || (sep !== DEC && parts[1].length === 3) ? null : sep;
+    }
+    const plain = dec ? s.split(dec === ',' ? '.' : ',').join('').replace(dec, '.') : s.replace(/[.,]/g, '');
+    return Number(plain);
+  }
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
   // Theme tokens can resolve to color(srgb ...) (color-mix in dark mode), which Lightweight Charts cannot parse: it then throws
@@ -417,5 +433,5 @@
     plus: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>',
   };
 
-  window.App = { invoke, listen, LWC, CANDLES, CAP, W_SPAN, RANGES, BASE, eur, money, num, pct, esc, col, alpha, chartOptions, makeBus, firstBarFrom, setMain, track, setView, keepView, seg, press, windowFor, toLine, ICON, addBox };
+  window.App = { invoke, listen, LWC, CANDLES, CAP, W_SPAN, RANGES, BASE, eur, money, num, pct, parseNum, esc, col, alpha, chartOptions, makeBus, firstBarFrom, setMain, track, setView, keepView, seg, press, windowFor, toLine, ICON, addBox };
 })();

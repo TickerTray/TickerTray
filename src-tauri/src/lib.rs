@@ -26,6 +26,8 @@ use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WindowEvent, Wry}
 use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 const DAY: i64 = 86_400;
+/// Daily history the alerts read: five years for the context lines plus a year for the 52-week and volatility windows.
+const ALERT_HISTORY_DAYS: i64 = 6 * 366;
 
 pub struct Core {
     settings: Mutex<Settings>,
@@ -413,12 +415,7 @@ fn clear_store(core: State<'_, Core>) -> Result<(), String> {
 
 #[tauri::command]
 async fn test_ntfy(core: State<'_, Core>, url: String) -> Result<(), String> {
-    let e = AlarmEvent { at: now(), bar_t: now(), id: "test".into(), name: "TickerTray".into(), rule: "test".into(), text: "Test push: alerts reach this device.".into(), value: 0.0, read: true };
-    // a test needs no app handle: ntfy only uses HTTP
-    let n = notify::Ntfy { url };
-    let url = if n.url.starts_with("http") { n.url.clone() } else { format!("https://{}", n.url) };
-    let r = core.http.post(url).header("Title", "TickerTray: test").body(e.text).send().await.map_err(|e| e.to_string())?;
-    if r.status().is_success() { Ok(()) } else { Err(format!("ntfy {}", r.status())) }
+    notify::test_ntfy(&core.http, url).await.map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -707,8 +704,8 @@ async fn refresh_all(app: &AppHandle) {
     let mut changed = Vec::new();
     for inst in &s.instruments {
         for &res in &res_set {
-            // daily: enough history for the 52-week high and SMA 200; intraday: only the tail, older gaps fill when viewed
-            let from = if res == Res::D1 { now - 460 * DAY } else { now - 3 * DAY };
+            // daily: the alert history (context lines count the last 5 years); intraday: only the tail, older gaps fill when viewed
+            let from = if res == Res::D1 { now - ALERT_HISTORY_DAYS * DAY } else { now - 3 * DAY };
             match core.ensure(inst, res, from, 0).await {
                 Ok(true) => changed.push(BarsChanged { id: inst.id.clone(), res: res.key().into() }),
                 Ok(false) => {}
@@ -719,32 +716,28 @@ async fn refresh_all(app: &AppHandle) {
     if !changed.is_empty() {
         let _ = app.emit("bars", &changed);
     }
-    // alarms on daily bars
+    // alerts on daily bars: each is logged and marked on its chart, and the pass sends one notification
+    let items: Vec<(Instrument, Vec<Bar>)> =
+        s.instruments.iter().map(|inst| (inst.clone(), core.store.bars(&inst.id, Res::D1, now - ALERT_HISTORY_DAYS * DAY, now + DAY))).collect();
     let fired: Vec<AlarmEvent> = {
         let mut st = lock(&core.alarms);
-        let mut fired = Vec::new();
-        for inst in &s.instruments {
-            let daily = core.store.bars(&inst.id, Res::D1, now - 460 * DAY, now + DAY);
-            fired.extend(st.evaluate(inst, &daily, &s.alarms, now));
-        }
-        if !fired.is_empty() {
+        let armed = st.armed.clone();
+        let fired = st.evaluate_all(&items, &s.alarms, now);
+        // save on alerts and when a price alert re-armed, so a restart keeps it armed
+        if !fired.is_empty() || st.armed != armed {
             st.save(&core.data_dir);
         }
         fired
     };
-    if fired.is_empty() {
-        return;
-    }
+    let Some(note) = alarms::note(&fired) else { return };
     tray_alert(app, true);
     let _ = app.emit("alarm", &fired);
     if *lock(&core.paused_until) > now {
         return;
     }
     for n in notify::channels(&s) {
-        for e in &fired {
-            if let Err(err) = n.send(app, &core.http, e).await {
-                eprintln!("notify: {err}");
-            }
+        if let Err(err) = n.send(app, &core.http, &note).await {
+            eprintln!("notify: {err}");
         }
     }
 }

@@ -4,7 +4,7 @@
   const A = App;
   let settings = await A.invoke('get_settings');
   let candle = settings.widget_candle || '1H';
-  let unread = new Set();
+  let unread = new Map();   // ticker id -> text of its latest unread alert
   const bus = A.makeBus();
   const rowsEl = document.getElementById('w-rows');
   let members = [];
@@ -44,7 +44,7 @@
   function marks(m) {
     const name = m.row.querySelector('.w-name');
     name.innerHTML = A.esc(m.inst.name)
-      + (unread.has(m.inst.id) ? '<i class="flag" title="New alert"></i>' : '')
+      + (unread.has(m.inst.id) ? `<i class="flag" title="${A.esc(unread.get(m.inst.id))}"></i>` : '')
       + (m.out?.stale ? `<i class="stale-mark" title="Data from ${m.out.last_fetch ? new Date(m.out.last_fetch * 1000).toLocaleTimeString() : 'before this start'}"></i>` : '');
   }
 
@@ -156,8 +156,10 @@
   }
 
   async function refreshAlarms() {
+    // newest first: each ticker's dot names its latest unread alert
     const log = await A.invoke('alarm_log');
-    unread = new Set(log.filter(e => !e.read).map(e => e.id));
+    unread = new Map();
+    for (const e of log) if (!e.read && !unread.has(e.id)) unread.set(e.id, e.text);
     members.forEach(marks);
   }
 

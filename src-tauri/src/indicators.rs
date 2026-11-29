@@ -1,4 +1,4 @@
-//! Indicators used by both the charts and the alarms, so the two never disagree. Output is aligned with the input
+//! Indicators used by both the charts and the alerts, so the two never disagree. Output is aligned with the input
 //! (None during warm-up).
 
 pub fn sma(x: &[f64], n: usize) -> Vec<Option<f64>> {
@@ -59,12 +59,13 @@ pub fn rsi(x: &[f64], n: usize) -> Vec<Option<f64>> {
     out
 }
 
+/// Population standard deviation, as in `scripts/alert_frequency.py` (`statistics.pstdev`), which measured the alert rates.
 pub fn std_dev(x: &[f64]) -> f64 {
     if x.len() < 2 {
         return 0.0;
     }
     let m = x.iter().sum::<f64>() / x.len() as f64;
-    (x.iter().map(|v| (v - m).powi(2)).sum::<f64>() / (x.len() - 1) as f64).sqrt()
+    (x.iter().map(|v| (v - m).powi(2)).sum::<f64>() / x.len() as f64).sqrt()
 }
 
 #[cfg(test)]

@@ -76,23 +76,73 @@ pub fn presets() -> Vec<Instrument> {
     ]
 }
 
+/// The user's own prices for one ticker: notify when the close falls to `below` or rises to `above`. Either is optional.
+#[derive(Serialize, Clone, Copy, Debug, Default, PartialEq)]
+pub struct PriceLevels {
+    pub below: Option<f64>,
+    pub above: Option<f64>,
+}
+
+/// Reads the current object form and the single number that settings before the two-sided prices stored (a price
+/// below which to notify).
+impl<'de> Deserialize<'de> for PriceLevels {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        #[derive(Deserialize)]
+        #[serde(untagged)]
+        enum Raw {
+            Below(f64),
+            Both {
+                #[serde(default)]
+                below: Option<f64>,
+                #[serde(default)]
+                above: Option<f64>,
+            },
+        }
+        Ok(match Raw::deserialize(d)? {
+            Raw::Below(v) => PriceLevels { below: Some(v), above: None },
+            Raw::Both { below, above } => PriceLevels { below, above },
+        })
+    }
+}
+
+/// Which alert rules run. The automatic rules have no thresholds: they scale with each ticker's own volatility.
+/// Fields of older versions (drawdown levels, drop sigma, RSI) are ignored when read.
 #[derive(Serialize, Deserialize, Clone, Debug)]
 #[serde(default)]
 pub struct Alarms {
-    pub drawdown: bool,
-    pub drawdown_levels: Vec<f64>,
-    pub drop: bool,
-    pub drop_sigma: f64,
-    pub rsi: bool,
-    pub rsi_level: f64,
-    pub sma200: bool,
-    /// Price level per instrument id: alarm when the price falls to or below it.
-    pub levels: HashMap<String, f64>,
+    /// 10 / 20 / 30 % below the 52-week high (scaled for volatile tickers).
+    pub down_from_high: bool,
+    /// Back at the previous peak after a fall of at least 10 % (scaled).
+    pub back_at_high: bool,
+    /// A daily move beyond 3 standard deviations, either direction.
+    pub unusual_day: bool,
+    /// Optional: a 5-day or 21-day move beyond 3 standard deviations of moves of that length.
+    pub big_move: bool,
+    /// Optional: at the first close of a month, the close crossed its 10-month average since last month.
+    pub trend_month: bool,
+    /// Optional: the daily close crossed its 200-day average.
+    pub avg200: bool,
+    /// Optional: a note two days before the savings plan day while a ticker is down from or back at its high.
+    pub savings_plan: bool,
+    /// Day of the month the savings plan runs, 1 to 28.
+    pub savings_day: u32,
+    /// The user's own prices per instrument id.
+    pub levels: HashMap<String, PriceLevels>,
 }
 
 impl Default for Alarms {
     fn default() -> Self {
-        Alarms { drawdown: true, drawdown_levels: vec![10.0, 15.0, 20.0], drop: true, drop_sigma: 2.0, rsi: true, rsi_level: 30.0, sma200: false, levels: HashMap::new() }
+        Alarms {
+            down_from_high: true,
+            back_at_high: true,
+            unusual_day: true,
+            big_move: false,
+            trend_month: false,
+            avg200: false,
+            savings_plan: false,
+            savings_day: 1,
+            levels: HashMap::new(),
+        }
     }
 }
 
@@ -105,8 +155,8 @@ pub struct Removed {
     pub at: i64,
     /// Position in the list it had, so Undo puts it back there.
     pub pos: usize,
-    /// Its price alert level.
-    pub level: Option<f64>,
+    /// Its own alert prices (a single number in older files: the lower price).
+    pub level: Option<PriceLevels>,
 }
 
 /// Days a removed ticker stays in "Recently removed" and keeps its candles.
@@ -241,16 +291,17 @@ mod tests {
     fn remove_and_restore_keep_position_and_level() {
         let mut s = Settings::default();
         let id = s.instruments[2].id.clone();
-        s.alarms.levels.insert(id.clone(), 480.5);
+        let p = PriceLevels { below: Some(480.5), above: Some(600.0) };
+        s.alarms.levels.insert(id.clone(), p);
         let before = ids(&s).iter().map(|x| x.to_string()).collect::<Vec<_>>();
         assert!(s.remove_ticker(&id, 1000));
         assert!(!ids(&s).contains(&id.as_str()));
         assert!(!s.alarms.levels.contains_key(&id));
         assert_eq!(s.removed.len(), 1);
-        assert_eq!((s.removed[0].pos, s.removed[0].level), (2, Some(480.5)));
+        assert_eq!((s.removed[0].pos, s.removed[0].level), (2, Some(p)));
         assert!(s.restore_ticker(&id));
         assert_eq!(ids(&s), before.iter().map(String::as_str).collect::<Vec<_>>());
-        assert_eq!(s.alarms.levels.get(&id), Some(&480.5));
+        assert_eq!(s.alarms.levels.get(&id), Some(&p));
         assert!(s.removed.is_empty());
         assert!(!s.restore_ticker(&id));
         assert!(!s.remove_ticker("nope", 0));
@@ -309,5 +360,30 @@ mod tests {
         let s: Settings = serde_json::from_str(r#"{"refresh":"5m"}"#).unwrap();
         assert!(s.removed.is_empty());
         assert_eq!(s.refresh, "5m");
+        // a new user gets the three automatic rules, the optional ones stay off
+        let a = &s.alarms;
+        assert!(a.down_from_high && a.back_at_high && a.unusual_day);
+        assert!(!a.big_move && !a.trend_month && !a.avg200 && !a.savings_plan);
+    }
+
+    #[test]
+    fn old_alert_settings_migrate() {
+        // settings.json as written before the two-sided prices: RSI, drop and drawdown fields, one price per ticker
+        let old = r#"{
+            "alarms": {"drawdown": false, "drawdown_levels": [10, 15, 20], "drop": true, "drop_sigma": 2.0,
+                       "rsi": true, "rsi_level": 30.0, "sma200": true, "levels": {"IE00B4L5Y983": 95.5}},
+            "removed": [{"inst": {"id": "BTC-EUR", "isin": null, "name": "Bitcoin", "full": "Bitcoin in EUR", "yahoo": "BTC-EUR"},
+                         "at": 10, "pos": 5, "level": 40000.0}]
+        }"#;
+        let s: Settings = serde_json::from_str(old).unwrap();
+        assert_eq!(s.alarms.levels["IE00B4L5Y983"], PriceLevels { below: Some(95.5), above: None });
+        assert_eq!(s.removed[0].level, Some(PriceLevels { below: Some(40000.0), above: None }));
+        // the old rule fields are dropped; the new rules take their defaults
+        assert!(s.alarms.down_from_high && s.alarms.back_at_high && s.alarms.unusual_day && !s.alarms.avg200);
+        // and the new form round-trips
+        let again: Settings = serde_json::from_str(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!(again.alarms.levels, s.alarms.levels);
+        let up: PriceLevels = serde_json::from_str(r#"{"above": 110}"#).unwrap();
+        assert_eq!(up, PriceLevels { below: None, above: Some(110.0) });
     }
 }
