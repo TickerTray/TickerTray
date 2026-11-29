@@ -44,19 +44,33 @@ impl Instrument {
     }
 }
 
-/// Popular UCITS ETFs in Germany; the first five are the default list.
+/// How many presets, from the top, make up a new user's list.
+pub const DEFAULT_COUNT: usize = 6;
+
+/// Popular listings for German investors; the first `DEFAULT_COUNT` are the default list (owner, 2026-11-29:
+/// MSCI World, Emerging Markets, S&P 500, STOXX Europe 600, Gold, Bitcoin).
 pub fn presets() -> Vec<Instrument> {
     vec![
         Instrument::new("IE00B4L5Y983", "MSCI World", "iShares Core MSCI World", "EUNL"),
-        Instrument::new("IE00BK5BQT80", "FTSE All-World", "Vanguard FTSE All-World Acc", "VWCE"),
-        Instrument::new("IE00BKM4GZ66", "EM IMI", "iShares Core MSCI EM IMI", "IS3N"),
+        Instrument::new("IE00BKM4GZ66", "Emerging Markets", "iShares Core MSCI EM IMI", "IS3N"),
         Instrument::new("IE00B5BMR087", "S&P 500", "iShares Core S&P 500", "SXR8"),
+        Instrument::new("DE0002635307", "STOXX Europe 600", "iShares STOXX Europe 600", "EXSA"),
+        Instrument::new("DE000A0S9GB0", "Gold", "Xetra-Gold", "4GLD"),
+        Instrument {
+            id: "BTC-EUR".into(),
+            isin: None,
+            name: "Bitcoin".into(),
+            full: "Bitcoin in EUR".into(),
+            yahoo: "BTC-EUR".into(),
+            currency: Some("EUR".into()),
+            market: Some(Market::round_the_clock("UTC", true)),
+        },
+        Instrument::new("IE00BK5BQT80", "FTSE All-World", "Vanguard FTSE All-World Acc", "VWCE"),
         Instrument::new("IE00B53SZB19", "Nasdaq 100", "iShares Nasdaq 100", "SXRV"),
         Instrument::new("IE00BJ0KDQ92", "MSCI World 1C", "Xtrackers MSCI World 1C", "XDWD"),
         Instrument::new("IE00B6R52259", "MSCI ACWI", "iShares MSCI ACWI", "IUSQ"),
         Instrument::new("IE00B3RBWM25", "All-World Dist", "Vanguard FTSE All-World Dist", "VGWL"),
         Instrument::new("DE0005933931", "DAX", "iShares Core DAX", "EXS1"),
-        Instrument::new("DE0002635307", "STOXX 600", "iShares STOXX Europe 600", "EXSA"),
         Instrument::new("IE00BTJRMP35", "MSCI EM", "Xtrackers MSCI Emerging Markets", "XMME"),
         Instrument::new("IE00BF4RFH31", "World Small Cap", "iShares MSCI World Small Cap", "IUSN"),
     ]
@@ -109,7 +123,7 @@ pub struct Settings {
 impl Default for Settings {
     fn default() -> Self {
         Settings {
-            instruments: presets().into_iter().take(5).collect(),
+            instruments: presets().into_iter().take(DEFAULT_COUNT).collect(),
             refresh: "auto".into(),
             default_candle: "1H".into(),
             widget_candle: "1H".into(),

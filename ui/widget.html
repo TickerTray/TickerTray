@@ -11,8 +11,8 @@
 <script src="vendor/lightweight-charts.js"></script>
 </head>
 <body class="widget-page">
-<!-- Three stacked cards in a transparent window: the top bar and the time axis appear on hover above and below the
-     rows, never over them; at rest only the rows card is visible. -->
+<!-- Two stacked cards in a transparent window: the top bar appears above the rows when the widget is clicked, never
+     over them; at rest only the rows card is visible. No time axis (owner: visual noise). -->
 <div class="widget">
   <div class="w-head" data-tauri-drag-region>
     <div class="seg seg--compact" id="w-tf" role="group" aria-label="Candle size"></div>
@@ -30,10 +30,6 @@
     </span>
   </div>
   <div class="w-card"><div class="w-rows" id="w-rows"></div></div>
-  <div class="w-foot">
-    <div class="w-axis" id="w-axis"></div>
-    <span class="w-pill" id="w-pill" hidden></span>
-  </div>
 </div>
 <script src="common.js"></script>
 <script src="widget.js"></script>

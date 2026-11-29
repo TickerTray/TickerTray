@@ -140,18 +140,7 @@
   const toCandle = b => ({ time: b.t, open: b.o, high: b.h, low: b.l, close: b.c });
   const toLine = b => ({ time: b.t, value: b.c });
 
-  // One time grid for linked charts. Lightweight Charts places bars by index, not by clock time, so charts of different
-  // markets (crypto trades nights and weekends, New York trades when Xetra is closed) only line up when they all hold
-  // the same time points: the union of every linked chart's bar times. A chart shows empty space where its market was
-  // closed. `grid` is that sorted list; `sameGrid` is a cheap equality check (length, ends and sum).
-  function unionTimes(list) {
-    const s = new Set();
-    for (const m of list) for (const b of m.out?.bars ?? []) s.add(b.t);
-    return [...s].sort((a, b) => a - b);
-  }
-  const gridKey = g => g ? `${g.length}|${g[0]}|${g.at(-1)}|${g.reduce((a, t) => a + t, 0)}` : '';
-  const sameGrid = (a, b) => gridKey(a) === gridKey(b);
-  /** First real bar at or after the grid point at a logical index (for "change over the visible window"). */
+  /** First bar at or after the bar time at a logical index (for "change over the visible window"). */
   function firstBarFrom(m, logical) {
     const bars = m.out?.bars, times = m.times;
     if (!bars?.length || !times?.length) return bars?.[0];
@@ -161,8 +150,8 @@
     return bars[lo];
   }
 
-  /** (Re)create the main series in the chosen chart type and fill it; with a grid, closed times become empty space. */
-  function setMain(m, bars, type, grid) {
+  /** (Re)create the main series in the chosen chart type and fill it. */
+  function setMain(m, bars, type) {
     if (m.main && m.mainType !== type) { m.chart.removeSeries(m.main); m.main = null; m.markers = null; }
     if (!m.main) {
       const c = col('--accent');
@@ -173,20 +162,8 @@
     }
     // lookups first: setData can fire crosshair events that already read them
     m.byTime = new Map(bars.map(b => [b.t, { close: b.c, open: b.o, high: b.h, low: b.l }]));
-    const mk = type === 'candles' ? toCandle : toLine;
-    if (!grid?.length) {
-      m.times = bars.map(b => b.t);
-      m.main.setData(bars.map(mk));
-      return;
-    }
-    m.times = grid;
-    const data = new Array(grid.length);
-    let j = 0;
-    for (let i = 0; i < grid.length; i++) {
-      while (j < bars.length && bars[j].t < grid[i]) j++;
-      data[i] = j < bars.length && bars[j].t === grid[i] ? mk(bars[j]) : { time: grid[i] };   // whitespace: market closed
-    }
-    m.main.setData(data);
+    m.times = bars.map(b => b.t);
+    m.main.setData(bars.map(type === 'candles' ? toCandle : toLine));
   }
 
   // Each chart keeps its intended view as a time window in m.view. The chart applies a new range only on its next frame,
@@ -244,5 +221,5 @@
     plus: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>',
   };
 
-  window.App = { invoke, listen, LWC, CANDLES, CAP, W_SPAN, RANGES, BASE, eur, money, num, pct, esc, col, alpha, chartOptions, makeBus, unionTimes, sameGrid, firstBarFrom, setMain, track, setView, keepView, seg, press, windowFor, toLine, ICON };
+  window.App = { invoke, listen, LWC, CANDLES, CAP, W_SPAN, RANGES, BASE, eur, money, num, pct, esc, col, alpha, chartOptions, makeBus, firstBarFrom, setMain, track, setView, keepView, seg, press, windowFor, toLine, ICON };
 })();

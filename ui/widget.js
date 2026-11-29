@@ -1,4 +1,5 @@
-/* Widget: one linked mini chart per ETF on one time axis. */
+/* Widget: one linked mini chart per ticker. Each row packs its own bars without gaps (owner: a market's closed hours
+   are noise) and all rows show the same time window; no time axis (owner: visual noise). */
 (async () => {
   const A = App;
   let settings = await A.invoke('get_settings');
@@ -7,29 +8,6 @@
   const bus = A.makeBus();
   const rowsEl = document.getElementById('w-rows');
   let members = [];
-
-  // the shared time axis in the bottom card: a chart with an invisible series and no own crosshair label
-  const axisOpts = () => ({
-    ...A.chartOptions(true), handleScale: false, handleScroll: false,
-    timeScale: { ...A.chartOptions(true).timeScale, visible: true },
-    crosshair: { vertLine: { visible: false, labelVisible: false }, horzLine: { visible: false, labelVisible: false } },
-  });
-  const axisEl = document.getElementById('w-axis'), pillEl = document.getElementById('w-pill');
-  const axis = A.LWC.createChart(axisEl, axisOpts());
-  const axisM = { chart: axis, main: axis.addSeries(A.LWC.LineSeries, { visible: false }), linked: true, follower: true, times: [], byTime: new Map() };
-  // the hovered time as a rounded pill over the axis (the chart's own label is square)
-  axisM.onHover = t => {
-    const x = t != null ? axis.timeScale().timeToCoordinate(t) : null;
-    if (x == null) { pillEl.hidden = true; return; }
-    const d = new Date(t * 1000), intraday = !['1D', '1W'].includes(candle);
-    pillEl.textContent = d.toLocaleString(undefined, intraday
-      ? { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }
-      : { weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit' });
-    pillEl.hidden = false;
-    const half = pillEl.offsetWidth / 2, foot = pillEl.parentElement.clientWidth;
-    pillEl.style.left = Math.max(half, Math.min(foot - half, axisEl.offsetLeft + x)) + 'px';
-  };
-  bus.add(axisM);
   // hover state: shown while the mouse is inside; cleared on leave, and when the core sees the cursor outside the window
   // (WebView2 often misses the leave event of a frameless window)
   // The chart library keeps drawing its crosshair where the mouse was when it misses the leave, so the line itself is
@@ -37,9 +15,9 @@
   const widgetEl = document.querySelector('.widget');
   let hovering = false;
   const crosshair = on => members.forEach(m => m.chart.applyOptions({ crosshair: { vertLine: { visible: on } } }));
-  const leave = () => { hovering = false; bus.clearAll(); crosshair(false); pillEl.hidden = true; };
+  const leave = () => { hovering = false; bus.clearAll(); crosshair(false); };
   widgetEl.addEventListener('mousemove', () => { if (!hovering) { hovering = true; crosshair(true); } });
-  // The top bar and the time axis open only while the window has focus (a click on the widget), never on mere hover:
+  // The top bar opens only while the window has focus (a click on the widget), never on mere hover:
   // a widget on the desktop must not jump open whenever the mouse crosses it. Clicking elsewhere closes them.
   // The window is already focused when the core creates it, so a focus event alone never arrives on the first click:
   // pressing inside the widget opens the bars, and losing focus (page blur or the core's window event) closes them.
@@ -70,30 +48,15 @@
       + (m.out?.stale ? `<i class="stale-mark" title="Data from ${m.out.last_fetch ? new Date(m.out.last_fetch * 1000).toLocaleTimeString() : 'before this start'}"></i>` : '');
   }
 
-  // All rows and the axis hold one shared time grid (A.unionTimes), so the same moment sits at the same place in every
-  // row even when markets differ. Every row sets its own view by time (the same window for all); later data keeps the
-  // view (keepView). When a row brings new times, every row is redrawn on the larger grid.
-  let grid = null;
-  function paint(m) {
-    // the data swap itself is marked as ours (keepView), so its interim range never reaches the linked rows
-    A.keepView(m, () => A.setMain(m, m.out.bars, 'candles', grid));
-    if (!m.viewSet) { A.setView(m, A.windowFor(m.out.bars, A.W_SPAN[candle])); m.viewSet = true; }
-    showRow(m, null);
-  }
+  // Every row sets its own view by time (the same window for all, so they show the same period); later data keeps the
+  // view (keepView). Linked moves map through bar times (makeBus), so markets with different hours still move together.
   function draw(m, out) {
     m.out = out;
     if (!out.bars.length) { marks(m); return; }
-    const next = A.unionTimes(members);
-    if (A.sameGrid(next, grid)) paint(m);
-    else {
-      grid = next;
-      for (const o of members) if (o.out?.bars.length) paint(o);
-      axisM.main.setData(grid.map(t => ({ time: t, value: 0 })));
-      axisM.times = grid;
-      axisM.byTime = new Map(grid.map(t => [t, { close: 0 }]));
-    }
-    const lead = members.find(o => o.view);
-    if (lead) axis.timeScale().setVisibleRange(lead.view);   // the axis shows the rows' window
+    // the data swap itself is marked as ours (keepView), so its interim range never reaches the linked rows
+    A.keepView(m, () => A.setMain(m, out.bars, 'candles'));
+    if (!m.viewSet) { A.setView(m, A.windowFor(out.bars, A.W_SPAN[candle])); m.viewSet = true; }
+    showRow(m, null);
     marks(m);
   }
 
@@ -122,6 +85,8 @@
       const m = { inst, chart, row, linked: true };
       m.onHover = t => showRow(m, t);
       A.track(m);
+      // the row value (change over the visible window) follows every move of the row, its own or a linked one
+      chart.timeScale().subscribeVisibleLogicalRangeChange(() => showRow(m, null));
       row.querySelector('.w-meta').onclick = () => { A.invoke('open_desk', { id: inst.id }); A.invoke('mark_read', { id: inst.id }); };
       bus.add(m);
       marks(m);
@@ -132,14 +97,14 @@
     fitHeight();
   }
 
-  // The window holds the top bar, the rows and the time axis (at most 80 % of the screen; more rows scroll); the width
-  // stays the user's. The bars are transparent at rest, so only the rows card is seen.
+  // The window holds the top bar and the rows (at most 80 % of the screen; more rows scroll); the width stays the
+  // user's. The top bar is transparent at rest, so only the rows card is seen.
   function fitHeight() {
     const gap = parseFloat(getComputedStyle(widgetEl).rowGap) || 0;
     // the real content height of the rows (sub-pixel rows and the missing last separator included), plus 1 px slack
     // so rounding never leaves the rows a pixel short
     const card = getComputedStyle(document.querySelector('.w-card'));
-    const h = document.querySelector('.w-head').offsetHeight + document.querySelector('.w-foot').offsetHeight + 2 * gap
+    const h = document.querySelector('.w-head').offsetHeight + gap
       + parseFloat(card.paddingTop) + parseFloat(card.paddingBottom) + rowsEl.scrollHeight + 1;
     const target = Math.min(Math.ceil(h), Math.round(screen.availHeight * .8));
     if (target > innerHeight || target < innerHeight - 2) {
@@ -150,7 +115,6 @@
 
   async function loadAll() {
     const g = ++gen;
-    grid = null;
     for (const m of members) { m.times = []; m.viewSet = false; m.view = null; m.out = null; }
     for (const m of members) await load(m, false, g);       // from the store first: instant
     await Promise.all(members.map(m => load(m, true, g)));  // then only what is missing
@@ -194,13 +158,10 @@
   document.addEventListener('kit:themechange', () => {
     for (const m of members) m.chart.applyOptions(A.chartOptions(true));
     crosshair(hovering);
-    axis.applyOptions(axisOpts());
     for (const m of members) if (m.out) { m.mainType = null; m.chart.removeSeries(m.main); m.main = null; draw(m, m.out); }
   });
   showPin();
   build();
   refreshAlarms();
   loadAll();
-  // the axis follows every linked move, so the row values (change over the visible window) update from here
-  axis.timeScale().subscribeVisibleLogicalRangeChange(() => members.forEach(m => showRow(m, null)));
 })();

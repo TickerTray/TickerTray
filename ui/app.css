@@ -11,15 +11,14 @@ html, body { height: 100%; }
 /* ---------------- widget window: transparent; three stacked cards. At rest only the rows card shows; on hover the top
    bar appears above it and the time axis below it, never over the charts, and nothing moves. */
 html.widget-root, body.widget-page { margin: 0; overflow: hidden; background: transparent; }
-/* On hover the three parts join into one card (no gaps, owner: separate cards looked broken up): the outer corners stay
-   round, the joints go square. At rest only the rows card shows, fully round. */
+/* When clicked, the top bar and the rows join into one card (no gap, owner: separate cards looked broken up): the
+   outer corners stay round, the joint goes square. At rest only the rows card shows, fully round. */
 .widget { display: flex; flex-direction: column; gap: 0; height: 100vh; box-sizing: border-box; }
-.widget.active .w-card { border-radius: 0; }
+.widget.active .w-card { border-top-left-radius: 0; border-top-right-radius: 0; }
 .widget.active .w-head { border-bottom-left-radius: 0; border-bottom-right-radius: 0; }
-.widget.active .w-foot { border-top-left-radius: 0; border-top-right-radius: 0; }
-.w-head, .w-foot { flex: none; background: var(--raised); opacity: 0; pointer-events: none; transition: opacity .15s ease; }
+.w-head { flex: none; background: var(--raised); opacity: 0; pointer-events: none; transition: opacity .15s ease; }
 /* .active is set by widget.js while the widget window has focus (it was clicked); hovering alone opens nothing (owner) */
-.widget.active :is(.w-head, .w-foot), .w-head:focus-within { opacity: 1; pointer-events: auto; }
+.widget.active .w-head, .w-head:focus-within { opacity: 1; pointer-events: auto; }
 .w-head { display: flex; align-items: center; gap: .5rem; padding: .35rem; border-radius: calc(var(--radius) + .35rem); }
 .w-grip { flex: 1 1 auto; align-self: stretch; min-width: .5rem; }
 .w-tools { display: flex; gap: .3rem; }
@@ -33,11 +32,6 @@ html.widget-root, body.widget-page { margin: 0; overflow: hidden; background: tr
 /* the only lines in the widget: one hairline between rows (the charts themselves draw none) */
 .w-row { display: grid; grid-template-columns: 7.4rem minmax(0, 1fr); align-items: center; gap: .5rem; flex: none; height: 3.1rem; border-bottom: 1px solid var(--line); box-sizing: border-box; }
 .w-row:last-child { border-bottom: 0; }
-/* time axis card: aligned with the chart column of the rows; the hovered time is a rounded pill */
-.w-foot { position: relative; height: 1.9rem; padding: 0 var(--space); border-radius: calc(var(--radius) + .35rem); }
-.w-axis { height: 100%; margin-left: 7.9rem; }
-.w-pill { position: absolute; top: 50%; transform: translate(-50%, -50%); padding: .12rem .6rem; border-radius: 999px; background: var(--control-on); color: var(--on-control);
-  font-size: .72rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; box-shadow: 0 2px 8px var(--shadow); }
 .w-meta { display: flex; flex-direction: column; gap: .1rem; min-width: 0; cursor: pointer; }
 .w-name { font-weight: 600; font-size: .84rem; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .w-ch { font-size: .78rem; font-weight: 600; font-variant-numeric: tabular-nums; }

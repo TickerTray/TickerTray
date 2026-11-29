@@ -68,31 +68,18 @@
     }
   }
 
-  // Linked charts hold one shared time grid (A.unionTimes), so the same moment sits at the same place in every linked
-  // chart even when markets differ; an unlinked chart keeps its own bars. Later data (a fill with older history, a
-  // refresh) keeps the visible time window (keepView); a new candle or range sets it.
-  let shared = null;
-  function paint(m) {
-    A.keepView(m, () => {
-      A.setMain(m, m.out.bars, settings.chart_type, m.linked ? shared : null);
-      indicators(m, m.out);
-    });
-  }
-  /** Recompute the shared grid; repaint every linked chart (except `skip`) when it changed. */
-  function regrid(skip) {
-    const next = A.unionTimes(members.filter(o => o.linked));
-    if (A.sameGrid(next, shared)) return;
-    shared = next;
-    for (const o of members) if (o !== skip && o.linked && o.out?.bars.length) paint(o);
-  }
-
+  // Each chart packs its own bars without gaps (owner: a market's closed hours are noise); linked charts show the same
+  // time window and move together through bar times (makeBus). Later data (a fill with older history, a refresh) keeps
+  // the visible time window (keepView); a new candle or range sets it.
   function draw(m, out) {
     m.out = out;
     const bars = out.bars;
     if (!bars.length) { showCard(m, null); return; }
     const fresh = !m.viewSet;
-    if (m.linked) regrid(m);
-    paint(m);
+    A.keepView(m, () => {
+      A.setMain(m, bars, settings.chart_type);
+      indicators(m, out);
+    });
     // alarm markers on the bar that contains the alarm's day
     const markers = out.alarms.map(a => {
       let i = bars.length - 1;
@@ -162,7 +149,6 @@
 
   async function loadAll() {
     const g = ++gen;
-    shared = null;
     for (const m of members) { m.viewSet = false; m.times = []; m.view = null; m.out = null; }   // old candle's bars must not lead the new view
     for (const m of members) await load(m, false, g);       // from the store: instant
     await Promise.all(members.map(m => load(m, true, g)));  // then only the missing bars
@@ -192,10 +178,6 @@
     const b = m.card.querySelector('.link');
     b.setAttribute('aria-pressed', String(on));
     b.title = on ? 'Linked: moves with the group' : 'Unlinked: moves alone; click to snap back';
-    // joining or leaving the group changes the shared grid: repaint this chart on its new time points
-    shared = null;
-    regrid(m);
-    if (m.out?.bars.length) paint(m);
     if (on) bus.snap(m);
   }
   const linkAll = document.getElementById('d-linkall');
