@@ -1,4 +1,4 @@
-/* ETF tracker: shared UI code for the widget and the desk. Data comes from the Rust core (window.__TAURI__). */
+/* TickerTray: shared UI code for the widget and the desk. Data comes from the Rust core (window.__TAURI__). */
 (() => {
   const T = window.__TAURI__;
   const invoke = (cmd, args) => T.core.invoke(cmd, args);
@@ -99,6 +99,10 @@
         });
       },
       remove(m) { const i = members.indexOf(m); if (i >= 0) members.splice(i, 1); },
+      /** The pointer left: no crosshair line anywhere (it shows only while hovering). */
+      clearAll() { for (const o of members) { if (o.main) o.chart.clearCrosshairPosition(); o.onHover?.(null); } },
+      /** Clear all crosshairs when the pointer leaves this element. */
+      watchLeave(el) { el.addEventListener('mouseleave', () => this.clearAll()); },
       lead(except) { return members.find(o => o !== except && o.linked && !o.follower && o.main && o.times?.length); },
       /** Move one chart to the group's view (after its data arrived, or when relinked). */
       snap(m) {

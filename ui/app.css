@@ -1,4 +1,4 @@
-/* ETF tracker: layout only. Tokens, fonts, controls and scrollbars come from the kit (generated copies, never edited). */
+/* TickerTray: layout only. Tokens, fonts, controls and scrollbars come from the kit (generated copies, never edited). */
 :root {
   --up: light-dark(#2a7d55, #2f9e6b);     /* data-3: rising candles */
   --down: light-dark(#c0453f, #e5645f);   /* data-6: falling candles */
@@ -8,24 +8,34 @@ html, body { height: 100%; }
 .flag { width: .45rem; height: .45rem; border-radius: 50%; background: var(--energy); display: inline-block; margin-left: .3rem; vertical-align: middle; }
 .stale-mark { width: .45rem; height: .45rem; border-radius: 50%; background: var(--quiet); display: inline-block; margin-left: .3rem; vertical-align: middle; }
 
-/* ---------------- widget window: the whole window is the widget */
-body.widget-page { margin: 0; overflow: hidden; background: var(--raised); }
-.widget { display: flex; flex-direction: column; height: 100vh; box-sizing: border-box; padding: var(--space); }
-.w-head { display: flex; align-items: center; gap: .5rem; margin-bottom: .4rem; flex: none; }
-.w-title { font: 400 .62rem/1 var(--font-mark); letter-spacing: .16em; color: var(--quiet); cursor: default; }
+/* ---------------- widget window: transparent; three stacked cards. At rest only the rows card shows; on hover the top
+   bar appears above it and the time axis below it, never over the charts, and nothing moves. */
+html.widget-root, body.widget-page { margin: 0; overflow: hidden; background: transparent; }
+.widget { --gap: 6px; display: flex; flex-direction: column; gap: var(--gap); height: 100vh; box-sizing: border-box; }
+.w-head, .w-foot { flex: none; background: var(--raised); opacity: 0; pointer-events: none; transition: opacity .15s ease; }
+/* .hover is set by widget.js (mouse inside) and cleared on leave or when the core reports the cursor outside */
+.widget.hover :is(.w-head, .w-foot), .w-head:focus-within { opacity: 1; pointer-events: auto; }
+.w-head { display: flex; align-items: center; gap: .5rem; padding: .35rem; border-radius: calc(var(--radius) + .35rem); }
 .w-grip { flex: 1 1 auto; align-self: stretch; min-width: .5rem; }
 .w-tools { display: flex; gap: .3rem; }
 .w-tools .hb-action { --hb-action-size: 1.75rem; }
 #w-pin[aria-pressed="true"] { background: var(--control-on); color: var(--on-control); }
+/* equal padding on all four sides (kit rule), so the first and last row keep their distance from the rounded edge */
+.w-card { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; padding: var(--space); border-radius: var(--radius-outer); background: var(--raised); }
 .w-rows { flex: 0 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
 /* fixed row geometry as in the mockup: the chart has a fixed height (an autosized chart in a growing row grows forever) */
-/* no separator lines between rows (owner: too busy); the spacing separates them */
-.w-row { display: grid; grid-template-columns: 7.4rem minmax(0, 1fr); align-items: center; gap: .5rem; flex: none; height: 3.1rem; }
+/* the only lines in the widget: one hairline between rows (the charts themselves draw none) */
+.w-row { display: grid; grid-template-columns: 7.4rem minmax(0, 1fr); align-items: center; gap: .5rem; flex: none; height: 3.1rem; border-bottom: 1px solid var(--line); box-sizing: border-box; }
+.w-row:last-child { border-bottom: 0; }
+/* time axis card: aligned with the chart column of the rows; the hovered time is a rounded pill */
+.w-foot { position: relative; height: 1.9rem; padding: 0 var(--space); border-radius: calc(var(--radius) + .35rem); }
+.w-axis { height: 100%; margin-left: 7.9rem; }
+.w-pill { position: absolute; top: 50%; transform: translate(-50%, -50%); padding: .12rem .6rem; border-radius: 999px; background: var(--control-on); color: var(--on-control);
+  font-size: .72rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; box-shadow: 0 2px 8px var(--shadow); }
 .w-meta { display: flex; flex-direction: column; gap: .1rem; min-width: 0; cursor: pointer; }
 .w-name { font-weight: 600; font-size: .84rem; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .w-ch { font-size: .78rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .w-chart { height: 2.8rem; min-width: 0; }
-.w-axis { height: 1.4rem; margin-left: 7.9rem; flex: none; }
 .w-empty { color: var(--quiet); font-size: .8rem; padding: var(--space) 0; }
 
 /* ---------------- desk window */

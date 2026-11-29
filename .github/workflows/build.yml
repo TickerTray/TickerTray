@@ -1,0 +1,93 @@
+# Windows, macOS and Linux builds. Runs on a version tag (v0.1.0) or when started by hand: Windows minutes count
+# twice, macOS ten times against the quota. A tag run also publishes a GitHub Release with the installers, which the
+# website's download buttons link to.
+#
+# Rust compiles native code per operating system, so a compiled core cannot be shared between them. What is shared:
+#   1. core: one cheap Linux job checks and tests the whole Rust core (store, gap filling, candles, alarms) once.
+#   2. bundle: per OS only the release build and installer, started only when the core passed. Each OS keeps its own
+#      build cache, so later runs recompile only the app crate, not the dependencies.
+name: build
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  core:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Linux system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - name: Unit tests of the core
+        working-directory: src-tauri
+        run: cargo test --lib
+
+  bundle:
+    needs: core
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            args: --bundles nsis
+          - os: macos-latest
+            args: --target universal-apple-darwin
+          - os: ubuntu-22.04
+            args: --bundles appimage,deb
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux system packages
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+          key: bundle
+
+      - run: npm ci
+
+      # On a tag: build and attach the installers to the release of that tag (created if missing).
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        with:
+          args: ${{ matrix.args }}
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
+          releaseName: TickerTray ${{ github.ref_name }}
+          releaseBody: Live stock and ETF charts in your system tray. Download the installer for your system below.
+          releaseDraft: false
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: TickerTray-${{ runner.os }}
+          path: |
+            src-tauri/target/**/release/bundle/nsis/*.exe
+            src-tauri/target/**/release/bundle/dmg/*.dmg
+            src-tauri/target/**/release/bundle/appimage/*.AppImage
+            src-tauri/target/**/release/bundle/deb/*.deb
+          if-no-files-found: error

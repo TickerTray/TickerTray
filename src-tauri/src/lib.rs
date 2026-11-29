@@ -1,4 +1,4 @@
-//! ETF tracker core: candle store, providers, refresh scheduler, alarms, tray and windows.
+//! TickerTray core: candle store, providers, refresh scheduler, alarms, tray and windows.
 
 mod alarms;
 mod indicators;
@@ -36,6 +36,8 @@ pub struct Core {
     calls: Mutex<(chrono::NaiveDate, HashMap<String, u32>)>,
     last_ok: Mutex<HashMap<String, i64>>,
     paused_until: Mutex<i64>,
+    /// true while the desk (not the widget) is the current view
+    desk_mode: Mutex<bool>,
     wake: tokio::sync::Notify,
     config_dir: PathBuf,
     data_dir: PathBuf,
@@ -277,11 +279,11 @@ fn clear_store(core: State<'_, Core>) -> Result<(), String> {
 
 #[tauri::command]
 async fn test_ntfy(core: State<'_, Core>, url: String) -> Result<(), String> {
-    let e = AlarmEvent { at: now(), bar_t: now(), id: "test".into(), name: "ETF tracker".into(), rule: "test".into(), text: "Test push: alarms reach this device.".into(), value: 0.0, read: true };
+    let e = AlarmEvent { at: now(), bar_t: now(), id: "test".into(), name: "TickerTray".into(), rule: "test".into(), text: "Test push: alarms reach this device.".into(), value: 0.0, read: true };
     // a test needs no app handle: ntfy only uses HTTP
     let n = notify::Ntfy { url };
     let url = if n.url.starts_with("http") { n.url.clone() } else { format!("https://{}", n.url) };
-    let r = core.http.post(url).header("Title", "ETF tracker: test").body(e.text).send().await.map_err(|e| e.to_string())?;
+    let r = core.http.post(url).header("Title", "TickerTray: test").body(e.text).send().await.map_err(|e| e.to_string())?;
     if r.status().is_success() { Ok(()) } else { Err(format!("ntfy {}", r.status())) }
 }
 
@@ -308,6 +310,12 @@ fn open_desk(app: AppHandle, id: Option<String>) {
     show_desk(&app, id, false);
 }
 
+/// The desk's "back to widget" icon.
+#[tauri::command]
+fn open_widget(app: AppHandle) {
+    show_widget(&app);
+}
+
 // ---------------------------------------------------------------- windows and tray
 
 fn set_widget_visible(app: &AppHandle, visible: bool) {
@@ -323,12 +331,17 @@ fn set_widget_visible(app: &AppHandle, visible: bool) {
     let _ = settings::save(&core.config_dir, &s);
 }
 
+// The widget and the desk replace each other: one is visible at a time (owner, 2026-11-29).
 fn show_widget(app: &AppHandle) {
+    if let Some(d) = app.get_webview_window("desk") {
+        let _ = d.hide();
+    }
     if let Some(w) = app.get_webview_window("widget") {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
     }
+    *lock(&app.state::<Core>().desk_mode) = false;
     set_widget_visible(app, true);
     app.state::<Core>().wake.notify_one();
 }
@@ -340,17 +353,30 @@ fn hide_window(app: &AppHandle, w: &WebviewWindow) {
     }
 }
 
+/// Tray click: hide whatever is shown, or bring back the last one (widget or desk).
 fn toggle_widget(app: &AppHandle) {
-    if let Some(w) = app.get_webview_window("widget") {
-        if w.is_visible().unwrap_or(false) {
-            hide_window(app, &w);
-        } else {
-            show_widget(app);
+    let (widget, desk) = (app.get_webview_window("widget"), app.get_webview_window("desk"));
+    let shown = |w: &Option<WebviewWindow>| w.as_ref().and_then(|w| w.is_visible().ok()).unwrap_or(false);
+    if shown(&desk) {
+        if let Some(d) = &desk {
+            let _ = d.hide();
         }
+    } else if shown(&widget) {
+        if let Some(w) = &widget {
+            hide_window(app, w);
+        }
+    } else if *lock(&app.state::<Core>().desk_mode) {
+        show_desk(app, None, false);
+    } else {
+        show_widget(app);
     }
 }
 
 fn show_desk(app: &AppHandle, focus: Option<String>, settings_panel: bool) {
+    if let Some(w) = app.get_webview_window("widget") {
+        let _ = w.hide();
+    }
+    *lock(&app.state::<Core>().desk_mode) = true;
     if let Some(w) = app.get_webview_window("desk") {
         let _ = w.unminimize();
         let _ = w.show();
@@ -395,7 +421,7 @@ fn tray_alert(app: &AppHandle, on: bool) {
         icon
     };
     let _ = tray.set_icon(Some(img));
-    let _ = tray.set_tooltip(Some(if on { "ETF tracker: new alarm" } else { "ETF tracker" }));
+    let _ = tray.set_tooltip(Some(if on { "TickerTray: new alarm" } else { "TickerTray" }));
 }
 
 fn build_tray(app: &AppHandle, pinned: bool) -> tauri::Result<()> {
@@ -420,7 +446,7 @@ fn build_tray(app: &AppHandle, pinned: bool) -> tauri::Result<()> {
     let icon = app.default_window_icon().cloned().ok_or_else(|| tauri::Error::AssetNotFound("icon".into()))?;
     TrayIconBuilder::with_id("main")
         .icon(icon)
-        .tooltip("ETF tracker")
+        .tooltip("TickerTray")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, e| {
@@ -529,6 +555,27 @@ async fn refresh_all(app: &AppHandle) {
     }
 }
 
+/// WebView2 often misses the mouse leaving a frameless window, which left the widget's top bar and crosshair showing.
+/// Five times a second, while the widget is visible, compare the cursor with the widget's frame and tell the page
+/// when it went outside ("pointer-left").
+async fn pointer_watch(app: AppHandle) {
+    let mut inside = false;
+    loop {
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let Some(w) = app.get_webview_window("widget") else { continue };
+        if !w.is_visible().unwrap_or(false) {
+            inside = false;
+            continue;
+        }
+        let (Ok(c), Ok(p), Ok(s)) = (app.cursor_position(), w.outer_position(), w.outer_size()) else { continue };
+        let now_inside = c.x >= p.x as f64 && c.y >= p.y as f64 && c.x < (p.x + s.width as i32) as f64 && c.y < (p.y + s.height as i32) as f64;
+        if inside && !now_inside {
+            let _ = app.emit_to("widget", "pointer-left", ());
+        }
+        inside = now_inside;
+    }
+}
+
 async fn scheduler(app: AppHandle) {
     loop {
         refresh_all(&app).await;
@@ -557,8 +604,9 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))
         .plugin(tauri_plugin_notification::init())
         .setup(|app| {
-            let config_dir = app.path().config_dir()?.join("etf-tracker");
-            let data_dir = app.path().data_dir()?.join("etf-tracker");
+            // folder names: no spaces or hyphens (owner rule for file names)
+            let config_dir = app.path().config_dir()?.join("TickerTray");
+            let data_dir = app.path().data_dir()?.join("TickerTray");
             std::fs::create_dir_all(&data_dir)?;
             let mut s = settings::load(&config_dir);
             let store = Store::open(data_dir.join("candles.sqlite")).map_err(|e| e.to_string())?;
@@ -577,6 +625,7 @@ pub fn run() {
                 calls: Mutex::new((series::berlin_date(now()), HashMap::new())),
                 last_ok: Mutex::new(HashMap::new()),
                 paused_until: Mutex::new(0),
+                desk_mode: Mutex::new(false),
                 wake: tokio::sync::Notify::new(),
                 config_dir,
                 data_dir,
@@ -600,13 +649,16 @@ pub fn run() {
                 }
             }
             tauri::async_runtime::spawn(scheduler(app.handle().clone()));
+            tauri::async_runtime::spawn(pointer_watch(app.handle().clone()));
             Ok(())
         })
         .on_window_event(|window, event| {
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
-                let _ = window.hide();
-                if window.label() == "widget" {
+                if window.label() == "desk" {
+                    show_widget(window.app_handle()); // closing the desk goes back to the widget
+                } else {
+                    let _ = window.hide();
                     set_widget_visible(window.app_handle(), false);
                 }
             }
@@ -626,8 +678,9 @@ pub fn run() {
             test_ntfy,
             win_pin,
             win_hide,
-            open_desk
+            open_desk,
+            open_widget
         ])
         .run(tauri::generate_context!())
-        .expect("error while running the ETF tracker");
+        .expect("error while running the TickerTray");
 }

@@ -1,18 +1,19 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "ETF tracker",
+  "productName": "TickerTray",
   "version": "0.1.0",
-  "identifier": "de.kit.etftracker",
+  "identifier": "io.github.tebjan.tickertray",
   "build": {
     "frontendDist": "../ui"
   },
   "app": {
     "withGlobalTauri": true,
+    "macOSPrivateApi": true,
     "windows": [
       {
         "label": "widget",
         "create": false,
-        "title": "ETF tracker",
+        "title": "TickerTray",
         "url": "widget.html",
         "width": 380,
         "height": 340,
@@ -22,13 +23,14 @@
         "resizable": true,
         "skipTaskbar": true,
         "alwaysOnTop": true,
-        "shadow": true,
+        "transparent": true,
+        "shadow": false,
         "visible": false
       },
       {
         "label": "desk",
         "create": false,
-        "title": "ETF tracker",
+        "title": "TickerTray",
         "url": "desk.html",
         "width": 1280,
         "height": 900,
@@ -51,8 +53,9 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "shortDescription": "ETF tray tracker",
-    "longDescription": "ETF chart desk in the tray with synced charts, indicators and buy alarms.",
-    "copyright": "kit"
+    "shortDescription": "Live stock and ETF charts in your system tray",
+    "longDescription": "TickerTray keeps live candlestick charts of your ETFs, stocks and indices in the system tray: a small always-on-top widget, a synced multi-chart desk, indicators and buy-the-dip alarms. Free, open source, for Windows, macOS and Linux.",
+    "copyright": "Tebjan Halm",
+    "category": "Finance"
   }
 }

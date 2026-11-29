@@ -25,7 +25,7 @@ pub struct Hit {
     pub kind: String,
 }
 
-const UA: &str = "Mozilla/5.0 (compatible; etf-tracker/0.1)";
+const UA: &str = "Mozilla/5.0 (compatible; TickerTray/0.1)";
 
 pub fn client() -> reqwest::Client {
     reqwest::Client::builder().user_agent(UA).timeout(std::time::Duration::from_secs(20)).build().expect("http client")

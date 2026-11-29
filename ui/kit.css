@@ -64,6 +64,9 @@ table { width: 100%; border-collapse: collapse; margin: 0 0 1rem; font-size: .82
 th { text-align: left; font-weight: 400; font-size: .66rem; letter-spacing: .08em; text-transform: uppercase; color: var(--quiet); padding: .35rem 1.2rem .55rem 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
 td { padding: .6rem 1.2rem .6rem 0; border-bottom: 1px solid var(--line); color: var(--ink-2); white-space: nowrap; }
 tr.row { cursor: pointer; }
+/* Charts that lay out with a table (TradingView Lightweight Charts) keep their own geometry: the dossier table rules above
+   would otherwise add padding and random-looking 1 px lines between their panes and axes. */
+.tv-lightweight-charts :is(table, tr, td, th) { margin: 0; padding: 0; border: 0; background: none; }
 tr.row:hover td { background: color-mix(in srgb, var(--ink) 4%, transparent); }
 .tag { display: inline-block; padding: .05rem .55rem; border-radius: var(--radius); background: var(--tag-bg, var(--raised)); color: var(--tag-fg, var(--ink)); font-size: .76rem; font-weight: 500; }   /* set --tag-bg and --tag-fg (custom properties; --tag-fg = KitUI.chipText(bg)) */
 .ok { color: var(--accent); }

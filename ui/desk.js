@@ -8,6 +8,7 @@
   const IND = ['SMA 50', 'SMA 200', 'Bollinger', 'RSI', 'Volume'];
   const bus = A.makeBus();
   const grid = document.getElementById('d-grid');
+  bus.watchLeave(grid);
   let members = [];
 
   // ---------------------------------------------------------------- one chart
@@ -151,6 +152,8 @@
     await Promise.all(members.map(m => load(m, true, g)));  // then only the missing bars
   }
 
+  document.getElementById('to-widget').onclick = () => A.invoke('open_widget');
+
   // ---------------------------------------------------------------- toolbar: candle and range steer each other
   const tfEl = document.getElementById('d-tf'), rangeEl = document.getElementById('d-range');
   A.seg(tfEl, A.CANDLES, candle, v => {
@@ -192,8 +195,7 @@
   function indSummary() {
     const on = settings.indicators;
     indEl.querySelector('.ms-v').textContent = on.length || '';
-    indEl.title = on.join(', ') || 'No indicators';
-    indEl.classList.toggle('on', on.length > 0);
+    indEl.title = on.join(', ') || 'No indicators';   // no highlighted state: only the count (owner)
   }
   for (const k of IND) {
     const l = document.createElement('label');

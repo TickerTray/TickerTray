@@ -8,13 +8,39 @@
   const rowsEl = document.getElementById('w-rows');
   let members = [];
 
-  // the shared time axis under the last row: a chart with an invisible series
-  const axis = A.LWC.createChart(document.getElementById('w-axis'), {
+  // the shared time axis in the bottom card: a chart with an invisible series and no own crosshair label
+  const axisOpts = () => ({
     ...A.chartOptions(true), handleScale: false, handleScroll: false,
-    timeScale: { visible: true, borderVisible: false, timeVisible: true, rightOffset: 3 }, crosshair: { vertLine: { visible: false }, horzLine: { visible: false } },
+    timeScale: { visible: true, borderVisible: false, timeVisible: true, rightOffset: 3 },
+    crosshair: { vertLine: { visible: false, labelVisible: false }, horzLine: { visible: false, labelVisible: false } },
   });
+  const axisEl = document.getElementById('w-axis'), pillEl = document.getElementById('w-pill');
+  const axis = A.LWC.createChart(axisEl, axisOpts());
   const axisM = { chart: axis, main: axis.addSeries(A.LWC.LineSeries, { visible: false }), linked: true, follower: true, times: [], byTime: new Map() };
+  // the hovered time as a rounded pill over the axis (the chart's own label is square)
+  axisM.onHover = t => {
+    const x = t != null ? axis.timeScale().timeToCoordinate(t) : null;
+    if (x == null) { pillEl.hidden = true; return; }
+    const d = new Date(t * 1000), intraday = !['1D', '1W'].includes(candle);
+    pillEl.textContent = d.toLocaleString('de-DE', intraday
+      ? { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }
+      : { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit' });
+    pillEl.hidden = false;
+    const half = pillEl.offsetWidth / 2, foot = pillEl.parentElement.clientWidth;
+    pillEl.style.left = Math.max(half, Math.min(foot - half, axisEl.offsetLeft + x)) + 'px';
+  };
   bus.add(axisM);
+  // hover state: shown while the mouse is inside; cleared on leave, and when the core sees the cursor outside the window
+  // (WebView2 often misses the leave event of a frameless window)
+  // The chart library keeps drawing its crosshair where the mouse was when it misses the leave, so the line itself is
+  // switched off while the mouse is outside and on again when it comes back.
+  const widgetEl = document.querySelector('.widget');
+  let hovering = false;
+  const crosshair = on => members.forEach(m => m.chart.applyOptions({ crosshair: { vertLine: { visible: on } } }));
+  const leave = () => { hovering = false; widgetEl.classList.remove('hover'); bus.clearAll(); crosshair(false); pillEl.hidden = true; };
+  widgetEl.addEventListener('mousemove', () => { if (!hovering) { hovering = true; widgetEl.classList.add('hover'); crosshair(true); } });
+  widgetEl.addEventListener('mouseleave', leave);
+  A.listen('pointer-left', leave);
 
   function showRow(m, t) {
     const bars = m.out?.bars;
@@ -83,15 +109,18 @@
       return m;
     });
     if (!members.length) rowsEl.innerHTML = '<p class="w-empty">No ETFs yet. Add some in the chart desk settings.</p>';
+    crosshair(hovering);
     fitHeight();
   }
 
-  // The window is as tall as its rows (at most 80 % of the screen; more rows scroll); the width stays the user's.
+  // The window holds the top bar, the rows and the time axis (at most 80 % of the screen; more rows scroll); the width
+  // stays the user's. The bars are transparent at rest, so only the rows card is seen.
   function fitHeight() {
-    const w = document.querySelector('.widget'), cs = getComputedStyle(w);
+    const gap = parseFloat(getComputedStyle(widgetEl).rowGap) || 0;
     const rowH = rowsEl.firstElementChild?.getBoundingClientRect().height || 0;
-    const h = parseFloat(cs.paddingTop) + parseFloat(cs.paddingBottom) + document.querySelector('.w-head').getBoundingClientRect().height
-      + parseFloat(getComputedStyle(document.querySelector('.w-head')).marginBottom) + rowH * Math.max(1, members.length) + document.getElementById('w-axis').getBoundingClientRect().height;
+    const card = getComputedStyle(document.querySelector('.w-card'));
+    const h = document.querySelector('.w-head').offsetHeight + document.querySelector('.w-foot').offsetHeight + 2 * gap
+      + parseFloat(card.paddingTop) + parseFloat(card.paddingBottom) + rowH * Math.max(1, members.length);
     const target = Math.min(Math.ceil(h), Math.round(screen.availHeight * .8));
     if (Math.abs(target - innerHeight) > 2) {
       const T = window.__TAURI__;
@@ -142,8 +171,9 @@
   A.listen('alarm', refreshAlarms);
   A.listen('alarms-read', refreshAlarms);
   document.addEventListener('kit:themechange', () => {
-    for (const m of [...members, axisM]) m.chart.applyOptions(A.chartOptions(true));
-    axis.applyOptions({ timeScale: { visible: true }, handleScale: false, handleScroll: false });
+    for (const m of members) m.chart.applyOptions(A.chartOptions(true));
+    crosshair(hovering);
+    axis.applyOptions(axisOpts());
     for (const m of members) if (m.out) { m.mainType = null; m.chart.removeSeries(m.main); m.main = null; draw(m, m.out); }
   });
   showPin();
