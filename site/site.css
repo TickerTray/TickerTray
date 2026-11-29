@@ -1,0 +1,63 @@
+/* TickerTray website: layout only. Colours, fonts, controls, scrollbars and the theme selector come from the kit
+   (kit*.css, kit.js, fonts/ are generated copies: never edit them). Corners are concentric: a surface with padding
+   p has radius --radius + p, which makes the large cards round. */
+:root { --pad: 1.5rem; --round: calc(var(--radius) + var(--pad)); --max: 70rem; }
+
+.site-header { box-sizing: border-box; width: 100%; margin-inline: 0; padding-inline: max(var(--space), calc((100vw - var(--max)) / 2)); position: sticky; top: 0; z-index: 10;
+  background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); }
+.brand { display: inline-flex; align-items: center; gap: .6rem; color: var(--ink); text-decoration: none; }
+.brand img { width: 26px; height: 26px; border-radius: 7px; }
+.header-end { display: flex; align-items: center; gap: 1.2rem; }
+.header-end nav { display: flex; gap: 1.2rem; }
+.header-end nav a { color: var(--muted); text-decoration: none; font-size: .9rem; }
+.header-end nav a:hover { color: var(--ink); }
+
+main.site { margin: 0 auto; max-width: var(--max); padding: 0 var(--space); }
+.pill { border-radius: 999px; }
+.hb-action.big { --hb-action-size: 46px; padding-inline: 1.4rem; font-size: 1rem; font-weight: 600; }
+
+.hero { text-align: center; padding: 5rem 0 1rem; }
+.eyebrow { display: inline-block; font: 400 .66rem/1.4 var(--font-mark); letter-spacing: .16em; text-transform: uppercase; color: var(--quiet); margin-bottom: 1.2rem; }
+.hero h1 { font: 600 clamp(2.2rem, 5vw, 3.5rem)/1.08 var(--font-ui); letter-spacing: -.02em; margin: 0 auto 1.1rem; max-width: 17ch; color: var(--ink); text-transform: none; border: 0; padding: 0; }
+.hero h1 em { font-style: normal; color: var(--accent); }
+.lede { color: var(--muted); font-size: 1.15rem; line-height: 1.6; max-width: 40rem; margin: 0 auto 2rem; }
+.cta { display: flex; gap: .7rem; justify-content: center; flex-wrap: wrap; }
+.others { margin: 1rem 0 0; font-size: .9rem; color: var(--quiet); }
+.others a { color: var(--muted); margin: 0 .3rem; }
+.facts { margin: .4rem 0 0; font-size: .82rem; color: var(--quiet); }
+
+/* screenshots sit in a padded surface: image corner --radius, frame corner --radius + padding */
+.frame { padding: var(--space); border-radius: var(--radius-outer); background: var(--surface); box-shadow: 0 24px 70px var(--shadow); }
+.frame img { display: block; width: 100%; height: auto; border-radius: var(--radius); }
+.hero .frame { margin: 3.2rem auto 0; }
+
+section.block { padding: 5rem 0 0; }
+.block h2.title { font: 600 clamp(1.5rem, 3vw, 2.1rem)/1.2 var(--font-ui); letter-spacing: -.01em; margin: 0 0 .6rem; color: var(--ink); text-transform: none; border: 0; padding: 0; }
+.block .sub { color: var(--muted); margin: 0 0 2rem; max-width: 42rem; line-height: 1.6; }
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--space); }
+.card { padding: var(--pad); border-radius: var(--round); background: var(--surface); }
+.card h3 { margin: 0 0 .35rem; font-size: 1rem; font-weight: 600; color: var(--ink); }
+.card p { margin: 0; color: var(--muted); font-size: .95rem; line-height: 1.55; }
+.card .dot { display: inline-block; width: .5rem; height: .5rem; border-radius: 50%; background: var(--accent); margin-right: .55rem; vertical-align: middle; }
+
+.split { display: grid; grid-template-columns: 1fr 1.2fr; gap: 3rem; align-items: center; }
+.split.rev { grid-template-columns: 1.2fr 1fr; }
+.ticks { list-style: none; padding: 0; margin: 1rem 0 0; }
+.ticks li { position: relative; padding-left: 1.3rem; margin: .45rem 0; color: var(--muted); }
+.ticks li::before { content: ""; position: absolute; left: 0; top: .6rem; width: .45rem; height: .45rem; border-radius: 50%; background: var(--energy); }
+
+.faq details.hb-disclosure { margin: 0 0 .6rem; border-radius: var(--round); background: var(--surface); }
+.faq details.hb-disclosure > summary { border-radius: var(--round); padding: 1rem var(--pad); font-weight: 600; }
+.faq details.hb-disclosure p { margin: 0; padding: 0 var(--pad) 1.1rem; color: var(--muted); line-height: 1.6; }
+
+.final { text-align: center; padding: 6rem 0 4rem; }
+.final .title { margin-bottom: .5rem; }
+.site-footer { border-top: 1px solid var(--line); margin-top: 2rem; padding: 2rem max(var(--space), calc((100vw - var(--max)) / 2)) 3rem;
+  display: flex; justify-content: space-between; gap: 1rem; flex-wrap: wrap; color: var(--quiet); font-size: .84rem; }
+.site-footer a { color: var(--muted); }
+
+@media (max-width: 52rem) {
+  .split, .split.rev { grid-template-columns: 1fr; }
+  .header-end nav { display: none; }
+  .hero { padding-top: 3rem; }
+}

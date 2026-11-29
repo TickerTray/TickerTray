@@ -1,0 +1,23 @@
+# TickerTray
+
+> TickerTray is a free, open-source desktop app for Windows, macOS and Linux that keeps live candlestick charts of ETFs, stocks and indices in the system tray (menu bar on macOS): an always-on-top widget, a synced multi-chart desk, indicators and buy-the-dip alerts.
+
+- Website: https://tebjan.github.io/TickerTray/
+- Source code: https://github.com/tebjan/TickerTray
+- Downloads: https://github.com/tebjan/TickerTray/releases/latest
+
+## What it does
+
+- Desktop widget: every tracked ticker as a live mini candlestick chart on one shared time axis; pin on top or hide in the tray.
+- Chart desk: one full-width chart per ticker; timeframe, zoom, scroll and crosshair synced across charts, any chart can be unlinked.
+- Candle sizes 15 minutes, 1 hour, 4 hours, 1 day, 1 week; range presets 1D, 1W, 1M, 3M, 1Y, 5Y.
+- Indicators: SMA 50, SMA 200, Bollinger Bands, RSI(14), volume.
+- Alerts: below the 52-week high (10/15/20 %), unusual daily drop (2 standard deviations), RSI below 30, close below the 200-day average, user price levels; desktop notifications and phone push via ntfy.
+- Data: Yahoo Finance (no key), Twelve Data as optional fallback; any Yahoo symbol, popular UCITS ETFs on Xetra preset (iShares Core MSCI World EUNL, Vanguard FTSE All-World VWCE, iShares Core MSCI EM IMI IS3N, iShares Core S&P 500 SXR8, iShares Nasdaq 100 SXRV).
+- Local candle store (SQLite): charts open instantly, only missing bars are downloaded.
+- Privacy: no account, no tracking, all data on the user's computer.
+- Size: about 3 MB installer, built with Tauri 2 and TradingView Lightweight Charts.
+
+## Comparable to
+
+Menu-bar and tray stock tickers, desktop stock widgets and ETF trackers, with TradingView-style charts instead of plain price lists.

@@ -1,0 +1,95 @@
+/* kit: the one stylesheet for every tool page, viewer and dashboard we build.
+   Design kit: generated copy, do not edit.
+   
+   Dark and light themes come from kit-tokens.css. Fonts are self-hosted in ./fonts (SIL OFL).
+   Never edit a copy of this file.
+   Tool-specific rules (a data palette with fixed meanings, a map, a chart) go in a small addon .css next to the page; an addon
+   never redefines the tokens, scrollbars or fonts. */
+
+@import url("kit-tokens.css");
+@import url("kit-controls.css");
+
+* { box-sizing: border-box; }
+
+html { background: var(--bg); scroll-padding-top: 1.5rem; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font-ui);
+  font-size: 16px;
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+::selection { background: var(--selection); color: var(--selection-ink); }
+a { color: inherit; text-decoration: none; }
+a:focus-visible, button:focus-visible, select:focus-visible, summary:focus-visible, canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 5px; }
+h1, h2, p { margin: 0; }
+audio, video { display: none; }   /* no native players: playback belongs to the tool's own interaction */
+
+/* header: a compact bar, nothing else. No headline, no tagline, no description of what the tool is. Content starts right under it. */
+.site-header { display: flex; align-items: center; justify-content: space-between; gap: 2rem; margin-inline: var(--gutter); padding-block: .9rem; border-bottom: 1px solid var(--line); }
+.header-end { display: flex; align-items: center; gap: .8rem; }
+.wordmark { font: 400 .8rem/1.5 var(--font-mark); letter-spacing: .14em; white-space: nowrap; }
+/* figures that must line up in columns (dates, times): DM Sans has no tabular digits, so KitUI.figures() puts each digit in
+   an equal-width cell (the width of DM Sans' widest digit) */
+.fig { display: inline-block; width: .62em; text-align: center; }
+.eyebrow, .label { font: 400 .62rem/1.4 var(--font-mark); letter-spacing: .16em; text-transform: uppercase; color: var(--quiet); }
+
+main { margin-inline: var(--gutter); padding: 1.1rem 0 .5rem; }
+
+/* controls */
+.bar { display: flex; flex-wrap: wrap; align-items: center; gap: .6rem 1.4rem; margin: 0 0 .7rem; }
+
+/* small text lines */
+.hint { display: flex; justify-content: space-between; flex-wrap: wrap; gap: .4rem 2rem; margin: 0 0 .6rem; font-size: .74rem; color: var(--quiet); }
+.legend { display: flex; flex-wrap: wrap; gap: .35rem 1.4rem; margin: 0 0 .7rem; font-size: .72rem; color: var(--muted); }
+.legend span { display: inline-flex; align-items: center; }
+.legend i { display: inline-block; width: 10px; height: 10px; margin-right: .5rem; border-radius: var(--radius); background: var(--sw, var(--ink-2)); }
+
+/* chart panel and tooltip */
+.panel { position: relative; overflow: hidden; }
+canvas { display: block; width: 100%; height: var(--panel-h, 18rem); cursor: grab; user-select: none; }   /* height: set --panel-h on the panel (a custom property) */
+canvas.grabbing { cursor: grabbing; }
+.tip {
+  position: fixed; z-index: 20; pointer-events: none; display: none; max-width: 22rem;
+  padding: .5rem .7rem; font-size: .74rem; line-height: 1.55; white-space: pre-line;
+}
+
+/* section labels and tables: the dossier's hardware table */
+h2 { margin: 1.6rem 0 .5rem; padding-bottom: .6rem; border-bottom: 1px solid var(--line-strong); font: 400 .62rem/1.4 var(--font-mark); letter-spacing: .16em; text-transform: uppercase; color: var(--quiet); }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; margin: 0 0 1rem; font-size: .82rem; }
+th { text-align: left; font-weight: 400; font-size: .66rem; letter-spacing: .08em; text-transform: uppercase; color: var(--quiet); padding: .35rem 1.2rem .55rem 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td { padding: .6rem 1.2rem .6rem 0; border-bottom: 1px solid var(--line); color: var(--ink-2); white-space: nowrap; }
+tr.row { cursor: pointer; }
+/* Charts that lay out with a table (TradingView Lightweight Charts) keep their own geometry: the dossier table rules above
+   would otherwise add padding and random-looking 1 px lines between their panes and axes. */
+.tv-lightweight-charts :is(table, tr, td, th) { margin: 0; padding: 0; border: 0; background: none; }
+tr.row:hover td { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.tag { display: inline-block; padding: .05rem .55rem; border-radius: var(--radius); background: var(--tag-bg, var(--raised)); color: var(--tag-fg, var(--ink)); font-size: .76rem; font-weight: 500; }   /* set --tag-bg and --tag-fg (custom properties; --tag-fg = KitUI.chipText(bg)) */
+.ok { color: var(--accent); }
+.no { color: var(--error); }
+
+/* evidence row: every result states its hardware, its baseline and where the evidence lives (dossier README);
+   grade dot: filled Measured, half Documented, open Customer-reported */
+.foot { display: flex; flex-wrap: wrap; align-items: baseline; gap: .35rem 2.75rem; margin: 1.4rem 0 0; padding: .9rem 0 0; border-top: 1px solid var(--line); font-size: .82rem; color: var(--ink-2); }
+.foot b { font-weight: 500; color: var(--quiet); margin-right: .4rem; }
+.foot b::after { content: ":"; }
+.foot .ev { margin-left: auto; }
+.grade { display: inline-flex; align-items: center; gap: .5rem; color: var(--ink-2); }
+.dot { width: 10px; height: 10px; border-radius: 50%; border: 1.5px solid var(--ink); display: inline-block; flex: none; }
+.dot.m { background: var(--ink); }
+.dot.d { background: linear-gradient(90deg, var(--ink) 50%, transparent 50%); }
+
+footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 1rem 2rem; margin-inline: var(--gutter); margin-top: 1.5rem; padding-block: 1rem 1.25rem; border-top: 1px solid var(--line); color: var(--quiet); font-size: .72rem; }
+footer .wordmark { font-size: .72rem; color: var(--ink); }
+
+@media (max-width: 680px) {
+  :root { --gutter: 1rem; }
+  .site-header { padding-block: .75rem; }
+  .wordmark { font-size: .72rem; }
+  .foot .ev { margin-left: 0; }
+}
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; scroll-behavior: auto !important; } }
