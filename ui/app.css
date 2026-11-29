@@ -70,25 +70,65 @@ main { margin-inline: var(--space); padding: 0 0 var(--space); }
 .hint { font-size: .74rem; color: var(--quiet); }
 .hint a { color: var(--accent); }
 
-/* settings sidebar (machine tracker): an overlay, folded by default */
-.panel-side { position: fixed; top: var(--header-h, 3.4rem); left: 0; bottom: 0; width: 22rem; max-width: 100vw; box-sizing: border-box; padding: var(--space); overflow-y: auto;
-  background: var(--raised); box-shadow: 12px 0 32px var(--shadow); transform: translateX(-105%); transition: transform .18s ease; z-index: 20; }
-.panel-side[data-open="1"] { transform: none; }
-.panel-side h2:first-child { margin-top: .4rem; }
+/* settings panel: covers the whole chart area under the header while open; the charts stay underneath unchanged.
+   One readable column, two on wide windows. */
+.panel-side { position: fixed; top: var(--header-h, 3.4rem); left: 0; right: 0; bottom: 0; box-sizing: border-box; padding: var(--space) var(--space) calc(var(--space) * 3);
+  overflow-y: auto; overscroll-behavior: contain; background: var(--bg); z-index: 20; outline: none;
+  opacity: 0; visibility: hidden; transition: opacity .15s ease, visibility 0s linear .15s; }
+.panel-side[data-open="1"] { opacity: 1; visibility: visible; transition: opacity .15s ease, visibility 0s; }
+.pm-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0 3rem; max-width: 40rem; margin: 0 auto; }
+@media (min-width: 1040px) { .pm-cols { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); max-width: 76rem; } }
+.pm-col { min-width: 0; }
+.pm-col > .pm-sec:first-child > h2:first-child { margin-top: .4rem; }
+.pm-sec h3.label { margin: 1.1rem 0 .45rem; font-weight: 400; }
+.pm-sec h2 + h3.label { margin-top: .3rem; }
 .pm-list { list-style: none; margin: 0; padding: 0; }
 .pm-list li { display: flex; align-items: center; gap: .6rem; min-height: 2.4rem; border-bottom: 1px solid var(--line); }
 .pm-list li label { flex: 1 1 auto; display: flex; align-items: center; gap: .5rem; font-size: .86rem; }
 .pm-name { min-width: 0; font-weight: 600; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pm-os { color: var(--quiet); font-size: .74rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pm-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: .1rem; }
-.pm-found li { min-height: 3rem; }
-.pm-inst li { cursor: grab; }
+.pm-inst li { min-height: 3rem; cursor: grab; }
 .pm-inst li.dragging { opacity: .5; }
+.pm-inst li:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: var(--radius); }
 .pm-inst .pm-level { width: 5.6rem; flex: none; margin: 0; }
+/* a removed row stays in place for a few seconds as a muted line with Undo */
+.pm-inst li.pm-ghost { cursor: default; }
+.pm-ghost .pm-name { color: var(--quiet); font-weight: 400; }
 .pm-list .hb-action { --hb-action-size: 1.75rem; flex: none; }
 .pm-note { font-size: .74rem; color: var(--quiet); margin: .4rem 0 0; }
-.pm-wide, .panel-side .hb-search, .panel-side > select { width: 100%; box-sizing: border-box; margin-top: .5rem; }
+.pm-line { font-size: .86rem; color: var(--ink-2); margin: 0; font-variant-numeric: tabular-nums; }
+.pm-wide { width: 100%; box-sizing: border-box; margin-top: .5rem; }
+.pm-sec > select { width: 100%; }
 .pm-alarms select { margin: 0; }
 .pm-row { display: flex; align-items: center; gap: .5rem; margin-top: .5rem; }
+.pm-row[hidden] { display: none; }
+.pm-row .seg + .hb-action { --hb-action-size: 28px; }   /* same outer height as the compact segments beside it */
 .pm-row .hb-field { flex: 1 1 auto; min-width: 0; margin: 0; }
 .pm-log li { min-height: 2.6rem; }
+.pm-sys { margin-top: .8rem; }
+
+/* add box: a search field with an inline spinner, suggestions listed under it (short name large, symbol line small) */
+.ab { position: relative; margin-top: .9rem; }
+.ab .hb-search { width: 100%; margin: 0; padding-right: 2.6rem; }
+.ab-spin { position: absolute; right: 2rem; top: 50%; width: .8rem; height: .8rem; margin-top: -.4rem; box-sizing: border-box; border-radius: 50%;
+  border: 1.5px solid var(--line-strong); border-top-color: var(--muted); animation: ab-spin .7s linear infinite; pointer-events: none; }
+.ab-spin[hidden] { display: none; }
+@keyframes ab-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ab-spin { animation-duration: 2.4s; } }
+.ab-list { margin-top: .3rem; }
+.ab-list li.ab-row { min-height: 2.9rem; margin-inline: -.5rem; padding-inline: .5rem; border-radius: var(--radius); cursor: pointer; }
+.ab-list li.ab-row:hover { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+.ab-list li.ab-row[aria-selected="true"] { background: var(--control-hover); }
+.ab-name { min-width: 0; font-weight: 600; font-size: .9rem; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ab-plus { display: inline-flex; flex: none; color: var(--muted); }
+.ab-list li.ab-group { min-height: 0; border-bottom: 0; padding: .7rem 0 .2rem; }
+.ab-list li.ab-note { min-height: 2.4rem; justify-content: space-between; font-size: .8rem; color: var(--muted); }
+
+/* stored data: one line, a disclosure with per-ticker rows, the folder and Clear all with a confirm step */
+.pm-disc { margin-top: .5rem; }
+.pm-disc > summary { display: inline-flex; width: fit-content; font-size: .78rem; list-style: none; }
+.pm-disc > summary::-webkit-details-marker { display: none; }
+.pm-disc[open] > summary { margin-bottom: .3rem; }
+.pm-store li { min-height: 2.8rem; }
+.pm-ask { flex: 1 1 auto; min-width: 0; font-size: .8rem; color: var(--ink-2); }

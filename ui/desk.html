@@ -43,48 +43,81 @@
   <div class="grid" id="d-grid"></div>
 </main>
 
-<aside id="panel" class="panel-side" data-open="0" aria-label="Settings" inert>
-  <h2>Refresh</h2>
-  <div id="p-refresh" class="seg seg--compact" role="group" aria-label="Refresh"></div>
-  <p class="pm-note">Auto follows the candle size (1H candles: every 5 minutes). Outside Xetra hours nothing is fetched.</p>
-  <h2>Default candle size</h2>
-  <div id="p-tf" class="seg seg--compact" role="group" aria-label="Default candle size"></div>
-  <h2>Chart type</h2>
-  <div id="p-type" class="seg seg--compact" role="group" aria-label="Chart type"></div>
-  <h2>Instruments</h2>
-  <ul id="p-list" class="pm-list pm-found pm-inst"></ul>
-  <p class="pm-note">Drag to reorder. The field is a price alarm: notify when the price falls to it.</p>
-  <h2>Add instrument</h2>
-  <input id="p-search" class="hb-search" type="search" aria-label="Search by name, ISIN or ticker" placeholder="Name, ISIN or ticker" autocomplete="off" spellcheck="false">
-  <ul id="p-found" class="pm-list pm-found" aria-label="Instruments to add"></ul>
-  <h2>Alarms</h2>
-  <ul class="pm-list pm-alarms">
-    <li><label><input type="checkbox" id="a-dd"> Below 52-week high</label><select id="a-dd-levels" aria-label="Drawdown levels"><option value="10,15,20">10 / 15 / 20 %</option><option value="5,10,15">5 / 10 / 15 %</option><option value="15,25,35">15 / 25 / 35 %</option></select></li>
-    <li><label><input type="checkbox" id="a-drop"> Unusual daily drop</label><select id="a-drop-sigma" aria-label="Standard deviations"><option value="2">2 σ</option><option value="2.5">2.5 σ</option><option value="3">3 σ</option></select></li>
-    <li><label><input type="checkbox" id="a-rsi"> RSI oversold</label><select id="a-rsi-level" aria-label="RSI level"><option value="30">below 30</option><option value="25">below 25</option><option value="35">below 35</option></select></li>
-    <li><label><input type="checkbox" id="a-sma"> Below SMA 200</label></li>
-  </ul>
-  <h2>Delivery</h2>
-  <ul class="pm-list">
-    <li><label><input type="checkbox" id="n-desktop"> Desktop notification</label></li>
-    <li><label><input type="checkbox" id="n-ntfy"> Phone push (ntfy)</label></li>
-  </ul>
-  <div class="pm-row">
-    <input id="n-url" class="hb-field" type="text" aria-label="ntfy topic URL" placeholder="ntfy.sh/your-secret-topic" spellcheck="false">
-    <button id="n-test" class="hb-action hb-action--secondary hb-action--small" type="button">Test</button>
+<!-- Settings: a full-window panel over the chart area (the charts stay underneath with their views); one readable column,
+     two on wide windows. Ctrl+K opens it with the add field focused. -->
+<aside id="panel" class="panel-side" data-open="0" aria-label="Settings" tabindex="-1" inert>
+ <div class="pm-cols">
+  <div class="pm-col">
+   <section class="pm-sec" aria-labelledby="h-tickers">
+    <h2 id="h-tickers">Tickers</h2>
+    <ul id="p-list" class="pm-list pm-inst" aria-label="Your tickers"></ul>
+    <p class="pm-note">Drag to reorder. The field is a price alert: notify when the price falls to it.</p>
+    <div class="ab">
+      <input id="p-search" class="hb-search" type="search" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="p-found" aria-label="Add ticker" placeholder="Add ticker" title="Name, ticker, ISIN, WKN or link" autocomplete="off" spellcheck="false">
+      <span class="ab-spin" hidden></span>
+    </div>
+    <ul id="p-found" class="pm-list ab-list" role="listbox" aria-label="Suggestions"></ul>
+   </section>
+   <section class="pm-sec" aria-labelledby="h-alerts">
+    <h2 id="h-alerts">Alerts</h2>
+    <ul class="pm-list pm-alarms">
+      <li><label><input type="checkbox" id="a-dd"> Below 52-week high</label><select id="a-dd-levels" aria-label="Drawdown levels"><option value="10,15,20">10 / 15 / 20 %</option><option value="5,10,15">5 / 10 / 15 %</option><option value="15,25,35">15 / 25 / 35 %</option></select></li>
+      <li><label><input type="checkbox" id="a-drop"> Unusual daily drop</label><select id="a-drop-sigma" aria-label="Standard deviations"><option value="2">2 σ</option><option value="2.5">2.5 σ</option><option value="3">3 σ</option></select></li>
+      <li><label><input type="checkbox" id="a-rsi"> RSI oversold</label><select id="a-rsi-level" aria-label="RSI level"><option value="30">below 30</option><option value="25">below 25</option><option value="35">below 35</option></select></li>
+      <li><label><input type="checkbox" id="a-sma"> Below SMA 200</label></li>
+    </ul>
+    <h3 class="label">Recent alerts</h3>
+    <ul id="p-log" class="pm-list pm-log"></ul>
+   </section>
   </div>
-  <p id="n-status" class="pm-note">&nbsp;</p>
-  <h2>Recent alarms</h2>
-  <ul id="p-log" class="pm-list pm-log"></ul>
-  <h2>Data source</h2>
-  <select id="d-provider" aria-label="Primary source"><option value="yahoo">Yahoo (no key)</option><option value="twelvedata">Twelve Data</option></select>
-  <input id="d-key" class="hb-field pm-wide" type="text" aria-label="Twelve Data key" placeholder="Twelve Data key (fallback)" spellcheck="false">
-  <p id="d-calls" class="pm-note">&nbsp;</p>
-  <h2>Candle store</h2>
-  <p id="s-info" class="pm-note">&nbsp;</p>
-  <div class="pm-row"><button id="s-clear" class="hb-action hb-action--secondary hb-action--small" type="button">Clear store</button><button id="s-refresh" class="hb-action hb-action--secondary hb-action--small" type="button">Refresh now</button></div>
-  <h2>System</h2>
-  <ul class="pm-list"><li><label><input type="checkbox" id="sys-auto"> Start with the computer</label></li></ul>
+  <div class="pm-col">
+   <section class="pm-sec" aria-labelledby="h-notify">
+    <h2 id="h-notify">Notifications</h2>
+    <ul class="pm-list">
+      <li><label><input type="checkbox" id="n-desktop"> Desktop notification</label></li>
+      <li><label><input type="checkbox" id="n-ntfy"> Phone push (ntfy)</label></li>
+    </ul>
+    <div class="pm-row">
+      <input id="n-url" class="hb-field" type="text" aria-label="ntfy topic URL" placeholder="ntfy.sh/your-secret-topic" spellcheck="false">
+      <button id="n-test" class="hb-action hb-action--secondary hb-action--small" type="button">Test</button>
+    </div>
+    <p id="n-status" class="pm-note" role="status">&nbsp;</p>
+   </section>
+   <section class="pm-sec" aria-labelledby="h-data">
+    <h2 id="h-data">Data and cache</h2>
+    <h3 class="label">Refresh</h3>
+    <div class="pm-row"><div id="p-refresh" class="seg seg--compact" role="group" aria-label="Refresh"></div><button id="s-refresh" class="hb-action hb-action--secondary hb-action--small" type="button">Refresh now</button></div>
+    <p class="pm-note">Auto follows the candle size (1H candles: every 5 minutes). Outside trading hours nothing is fetched.</p>
+    <h3 class="label">Source</h3>
+    <select id="d-provider" aria-label="Primary source"><option value="yahoo">Yahoo (no key)</option><option value="twelvedata">Twelve Data</option></select>
+    <input id="d-key" class="hb-field pm-wide" type="text" aria-label="Twelve Data key" placeholder="Twelve Data key (fallback)" spellcheck="false">
+    <p id="d-calls" class="pm-note">&nbsp;</p>
+    <h3 class="label">Stored data</h3>
+    <p id="s-info" class="pm-line">&nbsp;</p>
+    <details id="s-details" class="hb-disclosure pm-disc">
+      <summary>Details</summary>
+      <ul id="s-list" class="pm-list pm-store" aria-label="Stored tickers"></ul>
+      <div class="pm-row">
+        <button id="s-folder" class="hb-action hb-action--secondary hb-action--small" type="button">Show folder</button>
+        <button id="s-clear" class="hb-action hb-action--secondary hb-action--small" type="button">Clear all</button>
+      </div>
+      <div id="s-confirm" class="pm-row" hidden>
+        <span id="s-confirm-text" class="pm-ask"></span>
+        <button id="s-clear-yes" class="hb-action hb-action--small" type="button">Delete</button>
+        <button id="s-clear-no" class="hb-action hb-action--secondary hb-action--small" type="button">Cancel</button>
+      </div>
+    </details>
+   </section>
+   <section class="pm-sec" aria-labelledby="h-app">
+    <h2 id="h-app">App</h2>
+    <h3 class="label">Default candle size</h3>
+    <div id="p-tf" class="seg seg--compact" role="group" aria-label="Default candle size"></div>
+    <h3 class="label">Chart type</h3>
+    <div id="p-type" class="seg seg--compact" role="group" aria-label="Chart type"></div>
+    <ul class="pm-list pm-sys"><li><label><input type="checkbox" id="sys-auto"> Start with the computer</label></li></ul>
+   </section>
+  </div>
+ </div>
 </aside>
 <script src="common.js"></script>
 <script src="desk.js"></script>

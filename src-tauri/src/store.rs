@@ -3,6 +3,7 @@
 
 use crate::series::{Bar, Res};
 use rusqlite::{params, Connection};
+use std::collections::HashSet;
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -101,6 +102,96 @@ impl Store {
         db.execute_batch("DELETE FROM bars; DELETE FROM coverage; VACUUM;")?;
         Ok(())
     }
+
+    /// Bars per stored id (all resolutions) with the first and last daily bar time (0 without daily bars).
+    pub fn per_inst(&self) -> Vec<IdStats> {
+        let db = self.db();
+        let mut q = match db.prepare(
+            "SELECT inst, COUNT(*), COALESCE(MIN(CASE WHEN res='1d' THEN t END), 0), COALESCE(MAX(CASE WHEN res='1d' THEN t END), 0)
+             FROM bars GROUP BY inst ORDER BY inst",
+        ) {
+            Ok(q) => q,
+            Err(_) => return Vec::new(),
+        };
+        q.query_map([], |r| Ok(IdStats { id: r.get(0)?, bars: r.get(1)?, first: r.get(2)?, last: r.get(3)? }))
+            .map(|rows| rows.filter_map(Result::ok).collect())
+            .unwrap_or_default()
+    }
+
+    /// Every id with bars or coverage in the store.
+    pub fn ids(&self) -> Vec<String> {
+        let db = self.db();
+        let mut q = match db.prepare("SELECT inst FROM bars UNION SELECT inst FROM coverage") {
+            Ok(q) => q,
+            Err(_) => return Vec::new(),
+        };
+        q.query_map([], |r| r.get(0)).map(|rows| rows.filter_map(Result::ok).collect()).unwrap_or_default()
+    }
+
+    /// Delete one id's bars and coverage, so its next fill downloads everything again.
+    pub fn delete_inst(&self, id: &str) -> anyhow::Result<()> {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        tx.execute("DELETE FROM bars WHERE inst=?1", params![id])?;
+        tx.execute("DELETE FROM coverage WHERE inst=?1", params![id])?;
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Delete bars of `res` that start before `before` and trim the coverage spans to match, so a later fill does not
+    /// believe the deleted span is still stored. Returns the number of deleted bars.
+    pub fn prune(&self, res: Res, before: i64) -> anyhow::Result<usize> {
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        let n = tx.execute("DELETE FROM bars WHERE res=?1 AND t<?2", params![res.key(), before])?;
+        tx.execute("DELETE FROM coverage WHERE res=?1 AND b<=?2", params![res.key(), before])?;
+        // spans are merged, so at most one span per id still reaches back past `before`
+        tx.execute("UPDATE coverage SET a=?2 WHERE res=?1 AND a<?2", params![res.key(), before])?;
+        tx.commit()?;
+        Ok(n)
+    }
+
+    /// Fold the write-ahead log into the main file and truncate it, so the size on disk matches the data.
+    pub fn checkpoint(&self) -> anyhow::Result<()> {
+        self.db().query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()))?;
+        Ok(())
+    }
+
+    /// Automatic housekeeping: delete every id not in `keep` (tickers removed more than 30 days ago, whose removal
+    /// record has expired), 15m bars older than `KEEP_15M_DAYS` and 1h bars older than `KEEP_1H_DAYS` (older ones are
+    /// never drawn), then checkpoint the WAL. Daily bars are kept in full.
+    pub fn housekeep(&self, keep: &HashSet<String>, now: i64) -> anyhow::Result<Housekept> {
+        let mut out = Housekept::default();
+        for id in self.ids() {
+            if !keep.contains(&id) {
+                self.delete_inst(&id)?;
+                out.deleted_ids.push(id);
+            }
+        }
+        out.pruned_bars += self.prune(Res::M15, now - KEEP_15M_DAYS * DAY)?;
+        out.pruned_bars += self.prune(Res::H1, now - KEEP_1H_DAYS * DAY)?;
+        self.checkpoint()?;
+        Ok(out)
+    }
+}
+
+const DAY: i64 = 86_400;
+/// The 15m chart shows at most 31 days plus about 2 days of indicator warm-up.
+pub const KEEP_15M_DAYS: i64 = 40;
+/// 1H and 4H charts show at most 365 days plus about 35 days of 4H warm-up.
+pub const KEEP_1H_DAYS: i64 = 400;
+
+pub struct IdStats {
+    pub id: String,
+    pub bars: i64,
+    pub first: i64,
+    pub last: i64,
+}
+
+#[derive(Default, Debug)]
+pub struct Housekept {
+    pub deleted_ids: Vec<String>,
+    pub pruned_bars: usize,
 }
 
 fn merge(mut spans: Vec<(i64, i64)>) -> Vec<(i64, i64)> {
@@ -165,6 +256,88 @@ mod tests {
         s.add_coverage("X", Res::M15, 2000, 3000).unwrap();
         assert_eq!(s.coverage("X", Res::M15), vec![(0, 3000)]);
         assert_eq!(s.missing("X", Res::M15, 0, 5000), vec![(3000, 5000)]);
+        drop(s);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    fn temp_store(tag: &str) -> (Store, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("tickertray_store_{tag}_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        (Store::open(dir.join("c.sqlite")).unwrap(), dir)
+    }
+
+    fn bar(t: i64) -> Bar {
+        Bar { t, o: 1.0, h: 1.0, l: 1.0, c: 1.0, v: 1.0 }
+    }
+
+    #[test]
+    fn prune_deletes_old_bars_and_trims_coverage() {
+        let (s, dir) = temp_store("prune");
+        s.put("X", Res::M15, &[bar(100), bar(200), bar(300), bar(400)]).unwrap();
+        s.put("X", Res::D1, &[bar(100)]).unwrap();
+        s.add_coverage("X", Res::M15, 0, 150).unwrap();
+        s.add_coverage("X", Res::M15, 180, 500).unwrap();
+        assert_eq!(s.prune(Res::M15, 250).unwrap(), 2);
+        assert_eq!(s.bars("X", Res::M15, 0, 1000).iter().map(|b| b.t).collect::<Vec<_>>(), [300, 400]);
+        // the span wholly before the cut is gone, the one across it starts at the cut
+        assert_eq!(s.coverage("X", Res::M15), vec![(250, 500)]);
+        assert_eq!(s.missing("X", Res::M15, 0, 500), vec![(0, 250)]);
+        // other resolutions are untouched
+        assert_eq!(s.bars("X", Res::D1, 0, 1000).len(), 1);
+        drop(s);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn per_inst_stats_and_delete() {
+        let (s, dir) = temp_store("stats");
+        s.put("A", Res::D1, &[bar(86_400), bar(2 * 86_400), bar(3 * 86_400)]).unwrap();
+        s.put("A", Res::H1, &[bar(3600)]).unwrap();
+        s.put("B", Res::M15, &[bar(900)]).unwrap();
+        s.add_coverage("C", Res::D1, 0, 10).unwrap();
+        let stats = s.per_inst();
+        let a = stats.iter().find(|x| x.id == "A").unwrap();
+        assert_eq!((a.bars, a.first, a.last), (4, 86_400, 3 * 86_400));
+        let b = stats.iter().find(|x| x.id == "B").unwrap();
+        assert_eq!((b.bars, b.first, b.last), (1, 0, 0));
+        let mut ids = s.ids();
+        ids.sort();
+        assert_eq!(ids, ["A", "B", "C"]);
+        s.delete_inst("A").unwrap();
+        assert!(s.bars("A", Res::D1, 0, i64::MAX).is_empty());
+        assert!(s.coverage("A", Res::D1).is_empty());
+        assert_eq!(s.per_inst().len(), 1);
+        drop(s);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn housekeeping_applies_every_rule() {
+        let (s, dir) = temp_store("housekeep");
+        let now = 1000 * DAY;
+        let old15 = now - (KEEP_15M_DAYS + 1) * DAY;
+        let new15 = now - (KEEP_15M_DAYS - 1) * DAY;
+        let old1h = now - (KEEP_1H_DAYS + 1) * DAY;
+        let new1h = now - (KEEP_1H_DAYS - 1) * DAY;
+        for id in ["KEEP", "GONE"] {
+            s.put(id, Res::M15, &[bar(old15), bar(new15)]).unwrap();
+            s.put(id, Res::H1, &[bar(old1h), bar(new1h)]).unwrap();
+            s.put(id, Res::D1, &[bar(1), bar(now - DAY)]).unwrap();
+            s.add_coverage(id, Res::M15, old15 - 900, now).unwrap();
+        }
+        let keep: HashSet<String> = HashSet::from(["KEEP".to_string()]);
+        let done = s.housekeep(&keep, now).unwrap();
+        assert_eq!(done.deleted_ids, ["GONE"]);
+        assert_eq!(done.pruned_bars, 2);
+        assert!(s.bars("GONE", Res::D1, 0, i64::MAX).is_empty());
+        assert_eq!(s.bars("KEEP", Res::M15, 0, i64::MAX).iter().map(|b| b.t).collect::<Vec<_>>(), [new15]);
+        assert_eq!(s.bars("KEEP", Res::H1, 0, i64::MAX).iter().map(|b| b.t).collect::<Vec<_>>(), [new1h]);
+        // daily bars are kept in full
+        assert_eq!(s.bars("KEEP", Res::D1, 0, i64::MAX).len(), 2);
+        assert_eq!(s.coverage("KEEP", Res::M15), vec![(now - KEEP_15M_DAYS * DAY, now)]);
+        // the WAL was folded into the main file
+        let wal = dir.join("c.sqlite-wal");
+        assert_eq!(std::fs::metadata(&wal).map(|m| m.len()).unwrap_or(0), 0);
         drop(s);
         let _ = std::fs::remove_dir_all(dir);
     }

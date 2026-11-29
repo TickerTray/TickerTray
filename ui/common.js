@@ -213,6 +213,202 @@
     return { from: Math.max(from, bars[0].t), to: last };
   }
 
+  // ---------------------------------------------------------------- add box
+  const DAY = 86400;
+  const fold = s => String(s ?? '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+  /** Instrument to store for a search hit (the core fills the market itself). */
+  const fromHit = h => ({ id: h.isin || h.symbol, isin: h.isin || null, name: h.short || h.name, full: h.name || h.short, yahoo: h.symbol, currency: h.currency || null });
+  /** Several lines, tabs, commas or semicolons make a list; a single link stays one token even if it holds a comma. */
+  function tokens(v) {
+    const s = v.trim();
+    if (!s) return [];
+    if (/^(https?:\/\/|www\.)\S*$/i.test(s)) return [s];
+    return [...new Set(s.split(/[,;\t\r\n]+/).map(x => x.trim()).filter(Boolean))];
+  }
+
+  /** Name-first add field with suggestions in listEl. Suggests from the first letter (150 ms debounce, a sequence number
+   *  drops late answers), Up and Down move the highlight, Enter takes the highlighted row, Esc clears and a second Esc
+   *  leaves the field. An empty field lists recently removed and popular tickers. A paste only fills the field; a list
+   *  (several lines or commas) shows the best hit per token with one "Add all" row.
+   *  opts: { instruments() current list, removed() settings.removed, presets() preset instruments,
+   *          add(insts) append to the list, restore(id) bring back a removed ticker, show(id) jump to a ticker in the list }.
+   *  Returns { refresh() after the list changed, focus() }. */
+  function addBox(input, listEl, opts) {
+    const spin = input.parentElement.querySelector('.ab-spin');
+    const uid = listEl.id || 'ab';
+    let seq = 0, timer = null, hi = 0, rows = [], wantEnter = 0;
+    let st = { mode: 'empty' };
+
+    const busy = on => { if (spin) spin.hidden = !on; listEl.setAttribute('aria-busy', String(on)); };
+    const have = () => opts.instruments() || [];
+    const existing = inst => have().find(i => i.id === inst.id || i.yahoo === inst.yahoo);
+    const recent = () => {
+      const now = Date.now() / 1000;
+      return (opts.removed() || []).filter(r => now - r.at < 30 * DAY && !existing(r.inst)).reverse();
+    };
+    const popular = () => (opts.presets() || []).filter(p => !existing(p));
+    const sub = inst => [inst.yahoo, inst.currency].filter(Boolean).join(' · ');
+
+    // one selectable row per instrument: added ones jump to their chart, removed ones come back with their alert level
+    function rowFor(inst, sublabel) {
+      const ex = existing(inst);
+      if (ex) return { name: ex.name, sub: sublabel ?? sub(ex), added: true, run: () => opts.show(ex.id), keep: true };
+      const rem = (opts.removed() || []).find(r => r.inst.id === inst.id || r.inst.yahoo === inst.yahoo);
+      if (rem) return { name: rem.inst.name, sub: sublabel ?? sub(rem.inst), inst: rem.inst, run: () => opts.restore(rem.inst.id) };
+      return { name: inst.name, sub: sublabel ?? sub(inst), inst, run: () => opts.add([inst]) };
+    }
+    const hitRow = h => rowFor(fromHit(h), [h.symbol, h.exchange, h.currency].filter(Boolean).join(' · '));
+
+    // local rows match typed words at once (no network): the list, recently removed and the presets
+    function local(q) {
+      const words = fold(q).split(/\s+/).filter(Boolean);
+      const hit = i => { const hay = fold([i.name, i.full, i.yahoo, i.isin].join(' ')); return words.every(w => hay.includes(w)); };
+      const seen = new Set(), out = [];
+      for (const i of [...have(), ...recent().map(r => r.inst), ...(opts.presets() || [])]) {
+        if (seen.has(i.id) || !hit(i)) continue;
+        seen.add(i.id); out.push(i);
+      }
+      return out.slice(0, 8);
+    }
+
+    function render() {
+      rows = [];
+      const html = [];
+      const sel = r => { const i = rows.push(r) - 1;
+        return `<li id="${uid}-o${i}" class="ab-row" role="option" data-i="${i}"><span class="pm-text"><span class="ab-name">${esc(r.name)}</span>${r.sub ? `<span class="pm-os">${esc(r.sub)}</span>` : ''}</span>`
+          + (r.added ? '<span class="hb-badge">Added</span>' : `<span class="ab-plus" aria-hidden="true">${ICON.plus}</span>`) + '</li>'; };
+      const group = t => html.push(`<li class="ab-group ms-group" role="presentation">${esc(t)}</li>`);
+      const note = (t, retry, detail) => html.push(`<li class="ab-note" role="presentation"${detail ? ` title="${esc(detail)}"` : ''}><span>${esc(t)}</span>`
+        + (retry ? '<button class="hb-action hb-action--secondary hb-action--small ab-retry" type="button">Retry</button>' : '') + '</li>');
+
+      if (st.mode === 'empty') {
+        const all = recent(), rem = all.slice(0, 5), pop = popular().filter(p => !all.some(r => r.inst.id === p.id));
+        if (rem.length) { group('Recently removed'); for (const r of rem) html.push(sel(rowFor(r.inst))); }
+        if (pop.length) { group('Popular'); for (const p of pop) html.push(sel(rowFor(p))); }
+      } else if (st.mode === 'one') {
+        const loc = local(st.q), hits = st.hits || [];
+        if (hits.length) { const seen = new Set(); for (const h of hits) if (!seen.has(h.symbol)) { seen.add(h.symbol); html.push(sel(hitRow(h))); } }
+        else for (const i of loc) html.push(sel(rowFor(i)));
+        if (st.offline) note('Offline. Search needs a connection.');
+        else if (st.error) note('Search unavailable.', true, st.error);
+        else if (st.hits && !hits.length && !loc.length) note(`No ticker found for '${st.q}'.`);
+      } else {
+        // a pasted list: the best hit per token in the pasted order, one "Add all" row first
+        const found = [], seen = new Set();
+        st.res.forEach((r, k) => { if (r?.hit && !seen.has(r.hit.symbol)) { seen.add(r.hit.symbol); found.push({ k, row: hitRow(r.hit) }); } });
+        const todo = found.filter(f => !f.row.added && f.row.inst);
+        const done = st.res.every(r => r !== undefined);
+        if (done && todo.length > 1) html.push(sel({ name: 'Add all', sub: `${todo.length} tickers`, run: () => opts.add(todo.map(f => f.row.inst)) }));
+        st.toks.forEach((t, k) => {
+          const f = found.find(x => x.k === k), r = st.res[k];
+          if (f) html.push(sel(f.row));
+          else if (r === null) note(`No ticker found for '${t}'.`);
+          else if (r?.error) note(`Search unavailable for '${t}'.`, true, r.error);
+        });
+        if (st.offline) note('Offline. Search needs a connection.');
+      }
+      listEl.innerHTML = html.join('');
+      hi = rows.length ? Math.max(0, Math.min(hi, rows.length - 1)) : -1;
+      mark(false);
+      // Enter pressed before the first results arrived takes the first row as soon as there is one
+      if (wantEnter && wantEnter === seq && rows.length) { wantEnter = 0; act(rows[0]); }
+    }
+
+    function mark(scroll) {
+      listEl.querySelectorAll('.ab-row').forEach(li => li.setAttribute('aria-selected', String(+li.dataset.i === hi)));
+      const cur = hi >= 0 && document.getElementById(`${uid}-o${hi}`);
+      if (cur) input.setAttribute('aria-activedescendant', cur.id); else input.removeAttribute('aria-activedescendant');
+      if (cur && scroll) cur.scrollIntoView({ block: 'nearest' });
+    }
+
+    async function search(q) { return await invoke('search', { query: q }) || []; }
+
+    function query() {
+      clearTimeout(timer);
+      const my = ++seq, toks = tokens(input.value);
+      hi = 0; wantEnter = 0;
+      const offline = navigator.onLine === false;
+      if (!toks.length) { st = { mode: 'empty' }; busy(false); render(); return; }
+      if (toks.length === 1) {
+        st = { mode: 'one', q: toks[0], hits: null, offline };
+        busy(false); render();   // local rows at once
+        if (offline) return;
+        timer = setTimeout(async () => {
+          busy(true);
+          try { const hits = await search(st.q); if (my !== seq) return; st.hits = hits; }
+          catch (e) { if (my !== seq) return; st.error = String(e); }
+          busy(false); render();
+        }, 150);
+        return;
+      }
+      st = { mode: 'list', toks, res: toks.map(() => undefined), offline };
+      busy(false); render();
+      if (offline) return;
+      timer = setTimeout(async () => {
+        busy(true);
+        let next = 0;
+        const worker = async () => {
+          while (next < toks.length) {
+            const k = next++;
+            let r;
+            try { const hits = await search(toks[k]); r = hits.length ? { hit: hits[0] } : null; } catch (e) { r = { error: String(e) }; }
+            if (my !== seq) return;
+            st.res[k] = r; render();
+          }
+        };
+        await Promise.all([worker(), worker()]);   // two at a time: the lookup services limit requests per minute
+        if (my === seq) busy(false);
+      }, 150);
+    }
+
+    function act(r) {
+      if (!r) return;
+      r.run();
+      if (r.keep) return;   // "Added": the desk shows that chart
+      input.value = '';
+      query();
+      input.focus();
+    }
+
+    input.addEventListener('input', query);
+    input.addEventListener('keydown', e => {
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+        if (!rows.length) return;
+        e.preventDefault();
+        hi = (hi + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
+        mark(true);
+      } else if (e.key === 'Enter') {
+        e.preventDefault();
+        if (rows[hi]) act(rows[hi]);
+        else if (st.mode === 'one' && !st.hits && !st.error && !st.offline) wantEnter = seq;
+      } else if (e.key === 'Escape') {
+        e.preventDefault(); e.stopPropagation();   // the first Esc clears, the second leaves; neither closes the panel
+        if (input.value) { input.value = ''; query(); } else input.blur();
+      }
+    });
+    // a pasted list keeps its separators (a one-line field would join the lines); nothing is added by the paste itself
+    input.addEventListener('paste', e => {
+      const t = e.clipboardData?.getData('text') ?? '';
+      if (!/[\r\n\t]/.test(t.trim())) return;
+      e.preventDefault();
+      input.setRangeText(t.split(/[\r\n\t]+/).map(s => s.trim()).filter(Boolean).join(', '), input.selectionStart, input.selectionEnd, 'end');
+      query();
+    });
+    listEl.addEventListener('pointerdown', e => { if (document.activeElement === input) e.preventDefault(); });   // keep the field focused
+    listEl.addEventListener('click', e => {
+      if (e.target.closest('.ab-retry')) { query(); input.focus(); return; }
+      const li = e.target.closest('.ab-row');
+      if (li) act(rows[+li.dataset.i]);
+    });
+    window.addEventListener('online', () => { if (st.offline) query(); });
+    window.addEventListener('offline', () => { if (st.mode !== 'empty') query(); });
+    render();
+    return {
+      refresh: render,
+      focus() { input.focus(); input.select(); input.scrollIntoView({ block: 'nearest' }); },
+    };
+  }
+
   const ICON = {
     link: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6.5 9.5l3-3M7 4.6l1-1a2.6 2.6 0 0 1 3.7 3.7l-1 1M9 11.4l-1 1a2.6 2.6 0 0 1-3.7-3.7l1-1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
     bell: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.2H3zM6.6 13.6a1.5 1.5 0 0 0 2.8 0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
@@ -221,5 +417,5 @@
     plus: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>',
   };
 
-  window.App = { invoke, listen, LWC, CANDLES, CAP, W_SPAN, RANGES, BASE, eur, money, num, pct, esc, col, alpha, chartOptions, makeBus, firstBarFrom, setMain, track, setView, keepView, seg, press, windowFor, toLine, ICON };
+  window.App = { invoke, listen, LWC, CANDLES, CAP, W_SPAN, RANGES, BASE, eur, money, num, pct, esc, col, alpha, chartOptions, makeBus, firstBarFrom, setMain, track, setView, keepView, seg, press, windowFor, toLine, ICON, addBox };
 })();

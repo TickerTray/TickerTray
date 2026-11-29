@@ -1,4 +1,4 @@
-/* Chart desk: one full-width chart per ETF, linked, with the settings sidebar. */
+/* Chart desk: one full-width chart per ticker, linked, with the settings panel. */
 (async () => {
   const A = App;
   let settings = await A.invoke('get_settings');
@@ -28,7 +28,7 @@
   function bell(m) {
     const b = m.card.querySelector('.bell'), mine = (m.out?.alarms || []);
     b.dataset.armed = unread.has(m.inst.id) ? '1' : '0';
-    b.title = mine.length ? 'Last alarm: ' + mine.at(-1).text + (unread.has(m.inst.id) ? ' (click: mark read)' : '') : 'No alarms yet';
+    b.title = mine.length ? 'Last alert: ' + mine.at(-1).text + (unread.has(m.inst.id) ? ' (click: mark read)' : '') : 'No alerts yet';
   }
 
   const lineOpts = (c, extra) => ({ color: c, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...extra });
@@ -87,7 +87,12 @@
       return { time: bars[i].t, position: 'belowBar', color: A.col('--energy'), shape: 'arrowUp', text: a.rule === 'drawdown' ? `-${Math.round(a.value)} % vs high` : a.rule === 'rsi' ? `RSI ${Math.round(a.value)}` : a.rule };
     }).filter((x, i, arr) => arr.findIndex(y => y.time === x.time) === i).sort((a, b) => a.time - b.time);
     if (m.markers) m.markers.setMarkers(markers); else m.markers = A.LWC.createSeriesMarkers(m.main, markers);
-    if (fresh) { applyRange(m); m.viewSet = true; }   // every chart sets the same time window itself, so they line up
+    // every chart sets the same time window itself, so they line up; a chart added later takes the group's current window
+    if (fresh) {
+      const lead = m.snapIn && m.linked && bus.lead(m);
+      if (lead?.view) A.setView(m, lead.view); else applyRange(m);
+      m.snapIn = false; m.viewSet = true;
+    }
     showCard(m, null);
     bell(m);
   }
@@ -111,45 +116,81 @@
   async function load(m, fill, g = gen) {
     const args = { id: m.inst.id, candle };
     const out = await A.invoke('get_series', { ...args, window: 'desk' });
-    if (g !== gen) return;
+    if (g !== gen || m.dead) return;   // dead: the ticker was removed meanwhile
     draw(m, out);
     if (!fill) return;
     const changed = await A.invoke('fill_series', args).catch(e => { console.warn(m.inst.id, e); return false; });
-    if (!changed || g !== gen) return;
+    if (!changed || g !== gen || m.dead) return;
     const again = await A.invoke('get_series', { ...args, window: 'desk' });
-    if (g === gen) draw(m, again);
+    if (g === gen && !m.dead) draw(m, again);
   }
 
+  const idTitle = inst => `${inst.full}${inst.isin ? ' · ' + inst.isin : ''} · ${inst.yahoo}`;
+  const EMPTY = '<p class="hint">No tickers yet. Add them in the settings (top left).</p>';
+
+  /** One chart card, appended to the grid. */
+  function makeMember(inst) {
+    const card = document.createElement('article'); card.className = 'card'; card.dataset.linked = '1'; card.dataset.id = inst.id;
+    card.innerHTML = `<div class="c-head"><span class="c-name">${A.esc(inst.name)}</span><span class="c-id" title="${A.esc(idTitle(inst))}"></span>
+      <span class="hb-badge unlinked-tag">unlinked</span><span class="c-px"></span><span class="c-ch"></span>
+      <span class="c-tools"><button class="hb-action hb-action--secondary hb-action--small hb-action--icon link" type="button" aria-pressed="true" aria-label="Linked to the group" title="Linked: moves with the group">${A.ICON.link}</button>
+      <button class="hb-action hb-action--secondary hb-action--small hb-action--icon bell" type="button" data-armed="0" aria-label="Alerts">${A.ICON.bell}</button>
+      <button class="hb-action hb-action--secondary hb-action--small hb-action--icon max" type="button" aria-label="Taller" title="Taller">${A.ICON.max}</button></span></div>
+      <div class="c-chart"></div>`;
+    grid.append(card);
+    const chart = A.LWC.createChart(card.querySelector('.c-chart'), A.chartOptions(false));
+    const m = { inst, chart, card, linked: true, ind: {} };
+    m.onHover = t => showCard(m, t);
+    A.track(m);
+    card.querySelector('.link').onclick = () => { setLinked(m, !m.linked); syncLinkAll(); };
+    card.querySelector('.bell').onclick = () => A.invoke('mark_read', { id: m.inst.id });
+    card.querySelector('.max').onclick = () => { card.dataset.max = card.dataset.max === '1' ? '0' : '1'; };
+    new ResizeObserver(() => oscHeight(m)).observe(card.querySelector('.c-chart'));
+    bus.add(m);
+    return m;
+  }
+  function dropMember(m) { m.dead = true; bus.remove(m); m.chart.remove(); m.card.remove(); }
+
   function build() {
-    for (const m of members) { bus.remove(m); m.chart.remove(); }
+    for (const m of members) { m.dead = true; bus.remove(m); m.chart.remove(); }
     grid.innerHTML = '';
+    members = settings.instruments.map(makeMember);
+    if (!members.length) grid.innerHTML = EMPTY;
+    syncLinkAll();
+  }
+
+  /** Bring the charts in line with settings.instruments without rebuilding the others: a removed ticker's card goes, an
+   *  added one is created and loads on its own, a new order moves the cards. Every other chart keeps its data and view. */
+  function sync() {
+    const want = new Map(settings.instruments.map(i => [i.id, i]));
+    const byId = new Map();
+    for (const m of members) {
+      const w = want.get(m.inst.id);
+      if (!w || w.yahoo !== m.inst.yahoo) dropMember(m); else byId.set(m.inst.id, m);
+    }
+    grid.querySelector(':scope > .hint')?.remove();
+    const fresh = [];
     members = settings.instruments.map(inst => {
-      const card = document.createElement('article'); card.className = 'card'; card.dataset.linked = '1'; card.dataset.id = inst.id;
-      card.innerHTML = `<div class="c-head"><span class="c-name">${A.esc(inst.name)}</span><span class="c-id" title="${A.esc(inst.full)}${inst.isin ? ' · ' + inst.isin : ''} · ${A.esc(inst.yahoo)}"></span>
-        <span class="hb-badge unlinked-tag">unlinked</span><span class="c-px"></span><span class="c-ch"></span>
-        <span class="c-tools"><button class="hb-action hb-action--secondary hb-action--small hb-action--icon link" type="button" aria-pressed="true" aria-label="Linked to the group" title="Linked: moves with the group">${A.ICON.link}</button>
-        <button class="hb-action hb-action--secondary hb-action--small hb-action--icon bell" type="button" data-armed="0" aria-label="Alarms">${A.ICON.bell}</button>
-        <button class="hb-action hb-action--secondary hb-action--small hb-action--icon max" type="button" aria-label="Taller" title="Taller">${A.ICON.max}</button></span></div>
-        <div class="c-chart"></div>`;
-      grid.append(card);
-      const chart = A.LWC.createChart(card.querySelector('.c-chart'), A.chartOptions(false));
-      const m = { inst, chart, card, linked: true, ind: {} };
-      m.onHover = t => showCard(m, t);
-      A.track(m);
-      card.querySelector('.link').onclick = () => { setLinked(m, !m.linked); syncLinkAll(); };
-      card.querySelector('.bell').onclick = () => A.invoke('mark_read', { id: inst.id });
-      card.querySelector('.max').onclick = () => { card.dataset.max = card.dataset.max === '1' ? '0' : '1'; };
-      new ResizeObserver(() => oscHeight(m)).observe(card.querySelector('.c-chart'));
-      bus.add(m);
+      let m = byId.get(inst.id);
+      if (m) {
+        m.inst = inst;   // the core may have filled in the currency or the market
+        const nm = m.card.querySelector('.c-name');
+        if (nm.textContent !== inst.name) nm.textContent = inst.name;
+        m.card.querySelector('.c-id').title = idTitle(inst);
+      } else { m = makeMember(inst); m.snapIn = true; fresh.push(m); }
       return m;
     });
-    if (!members.length) grid.innerHTML = '<p class="hint">No ETFs yet: open the settings (top left) and add some.</p>';
+    // the DOM order follows the list; only cards out of place move
+    let at = grid.firstElementChild;
+    for (const m of members) { if (m.card !== at) grid.insertBefore(m.card, at); at = m.card.nextElementSibling; }
+    if (!members.length) grid.innerHTML = EMPTY;
     syncLinkAll();
+    for (const m of fresh) load(m, true);
   }
 
   async function loadAll() {
     const g = ++gen;
-    for (const m of members) { m.viewSet = false; m.times = []; m.view = null; m.out = null; }   // old candle's bars must not lead the new view
+    for (const m of members) { m.viewSet = false; m.snapIn = false; m.times = []; m.view = null; m.out = null; }   // old candle's bars must not lead the new view
     for (const m of members) await load(m, false, g);       // from the store: instant
     await Promise.all(members.map(m => load(m, true, g)));  // then only the missing bars
   }
@@ -220,71 +261,116 @@
   function save(patch) {
     settings = { ...settings, ...patch };
     clearTimeout(saveTimer);
-    saveTimer = setTimeout(() => A.invoke('save_settings', { settings }).catch(e => console.warn(e)), 250);
+    saveTimer = setTimeout(() => { saveTimer = null; A.invoke('save_settings', { settings }).catch(e => console.warn(e)); }, 250);
   }
+  /** Send a pending save now: before a core command changes the list, so a late save cannot undo it. */
+  function flushSave() {
+    if (!saveTimer) return Promise.resolve();
+    clearTimeout(saveTimer); saveTimer = null;
+    return A.invoke('save_settings', { settings }).catch(e => console.warn(e));
+  }
+  // The panel covers the chart area while open; the charts stay underneath untouched, so closing shows them as they were.
   const panel = document.getElementById('panel'), tog = document.getElementById('panel-toggle');
-  const open = o => { panel.dataset.open = o ? '1' : '0'; panel.inert = !o; tog.setAttribute('aria-pressed', String(o)); if (o) panelInfo(); };
-  tog.onclick = () => open(panel.dataset.open !== '1');
-  document.addEventListener('keydown', e => { if (e.key === 'Escape') open(false); });
-  document.addEventListener('pointerdown', e => { if (panel.dataset.open === '1' && !panel.contains(e.target) && !tog.contains(e.target)) open(false); });
+  const isOpen = () => panel.dataset.open === '1';
+  function open(o) {
+    const was = isOpen();
+    panel.dataset.open = o ? '1' : '0'; panel.inert = !o; tog.setAttribute('aria-pressed', String(o));
+    if (o) { panelInfo(); if (!was) panel.focus({ preventScroll: true }); }
+    else if (was && (panel.contains(document.activeElement) || document.activeElement === document.body)) tog.focus();
+  }
+  tog.onclick = () => open(!isOpen());
   document.documentElement.style.setProperty('--header-h', document.querySelector('.site-header').offsetHeight + 'px');
 
   A.seg(document.getElementById('p-refresh'), ['auto', '1m', '5m', '15m', '1h'], settings.refresh, v => save({ refresh: v }), { auto: 'Auto', '1m': '1 min', '5m': '5 min', '15m': '15 min', '1h': '1 h' });
   A.seg(document.getElementById('p-tf'), A.CANDLES, settings.default_candle, v => save({ default_candle: v }));
   A.seg(document.getElementById('p-type'), ['candles', 'line', 'area'], settings.chart_type, v => { save({ chart_type: v }); for (const m of members) if (m.out) draw(m, m.out); }, { candles: 'Candles', line: 'Line', area: 'Area' });
 
-  // instruments: remove, reorder by drag, price alarm per ETF
+  // tickers: remove (at once, with Undo for 6 s), reorder by drag or Alt+Up/Down, price alert per ticker
   const listEl = document.getElementById('p-list');
+  const ghosts = new Map();   // id -> { inst, pos, timer }: a removed row stays in place as a muted line with Undo
   function renderList() {
-    listEl.innerHTML = settings.instruments.map((e, i) => `<li draggable="true" data-i="${i}"><span class="pm-text"><span class="pm-name">${A.esc(e.full)}</span><span class="pm-os">${A.esc(e.yahoo)}${e.isin ? ' · ' + e.isin : ''}</span></span>
-      <input class="hb-field pm-level" type="text" inputmode="decimal" aria-label="Price alarm for ${A.esc(e.name)}" placeholder="${e.currency ? 'Alert, ' + A.esc(e.currency) : 'Alert price'}" value="${settings.alarms.levels[e.id] != null ? A.num(settings.alarms.levels[e.id]) : ''}">
-      <button class="hb-action hb-action--secondary hb-action--small hb-action--icon" type="button" aria-label="Remove ${A.esc(e.full)}">${A.ICON.x}</button></li>`).join('');
+    // keep the focus (and the caret in a price field) across a re-render: the core updates the list while it is used
+    const act = document.activeElement, li0 = listEl.contains(act) ? act.closest('li') : null;
+    const kept = li0 ? { id: li0.dataset.id, sel: ['pm-level', 'undo', 'rm'].find(c => act.classList.contains(c)), value: act.value, s: act.selectionStart, e: act.selectionEnd } : null;
+    const items = settings.instruments.filter(i => !ghosts.has(i.id)).map(inst => ({ inst }));
+    for (const g of [...ghosts.values()].sort((a, b) => a.pos - b.pos)) items.splice(Math.min(g.pos, items.length), 0, { inst: g.inst, ghost: true });
+    listEl.innerHTML = items.map(({ inst: e, ghost }) => ghost
+      ? `<li class="pm-ghost" data-id="${A.esc(e.id)}"><span class="pm-text"><span class="pm-name">${A.esc(e.full)}</span><span class="pm-os">Removed</span></span>
+        <button class="hb-action hb-action--secondary hb-action--small undo" type="button" title="Undo (Ctrl+Z)">Undo</button></li>`
+      : `<li draggable="true" tabindex="0" data-id="${A.esc(e.id)}" title="Drag or Alt+Up/Down to reorder"><span class="pm-text"><span class="pm-name">${A.esc(e.full)}</span><span class="pm-os">${A.esc(e.yahoo)}${e.isin ? ' · ' + e.isin : ''}</span></span>
+        <input class="hb-field pm-level" type="text" inputmode="decimal" aria-label="Price alert for ${A.esc(e.name)}" placeholder="${e.currency ? 'Alert, ' + A.esc(e.currency) : 'Alert price'}" value="${settings.alarms.levels[e.id] != null ? A.num(settings.alarms.levels[e.id]) : ''}">
+        <button class="hb-action hb-action--secondary hb-action--small hb-action--icon rm" type="button" aria-label="Remove ${A.esc(e.full)}" title="Remove">${A.ICON.x}</button></li>`).join('');
     listEl.querySelectorAll('li').forEach(li => {
-      const i = +li.dataset.i, inst = settings.instruments[i];
-      li.querySelector('button').onclick = () => { const instruments = settings.instruments.filter((_, j) => j !== i); save({ instruments }); renderList(); renderFound(); build(); loadAll(); };
+      const id = li.dataset.id;
+      if (li.classList.contains('pm-ghost')) { li.querySelector('.undo').onclick = () => undoRemove(id); return; }
+      li.querySelector('.rm').onclick = () => removeTicker(id);
       li.querySelector('.pm-level').onchange = ev => {
         const v = parseFloat(ev.target.value.replace(/\./g, '').replace(',', '.'));
         const levels = { ...settings.alarms.levels };
-        if (Number.isFinite(v) && v > 0) levels[inst.id] = v; else delete levels[inst.id];
+        if (Number.isFinite(v) && v > 0) levels[id] = v; else delete levels[id];
         save({ alarms: { ...settings.alarms, levels } });
       };
-      li.ondragstart = ev => { li.classList.add('dragging'); ev.dataTransfer.setData('text/plain', String(i)); };
+      li.onkeydown = ev => {
+        if (ev.target !== li) return;
+        if (ev.altKey && (ev.key === 'ArrowUp' || ev.key === 'ArrowDown')) { ev.preventDefault(); const i = settings.instruments.findIndex(x => x.id === id); move(id, i + (ev.key === 'ArrowUp' ? -1 : 1)); listEl.querySelector(`li[data-id="${CSS.escape(id)}"]`)?.focus(); }
+        else if (ev.key === 'Delete') { ev.preventDefault(); removeTicker(id); }
+      };
+      li.ondragstart = ev => { li.classList.add('dragging'); ev.dataTransfer.setData('text/plain', id); };
       li.ondragend = () => li.classList.remove('dragging');
       li.ondragover = ev => ev.preventDefault();
-      li.ondrop = ev => {
-        ev.preventDefault();
-        const from = +ev.dataTransfer.getData('text/plain'), to = i;
-        if (from === to) return;
-        const instruments = [...settings.instruments]; const [x] = instruments.splice(from, 1); instruments.splice(to, 0, x);
-        save({ instruments }); renderList(); build(); loadAll();
-      };
+      li.ondrop = ev => { ev.preventDefault(); move(ev.dataTransfer.getData('text/plain'), settings.instruments.findIndex(x => x.id === id)); };
     });
+    if (kept) {
+      const li = listEl.querySelector(`li[data-id="${CSS.escape(kept.id)}"]`), f = li && (kept.sel && li.querySelector('.' + kept.sel) || li);
+      f?.focus();
+      if (f && kept.sel === 'pm-level') { f.value = kept.value; f.setSelectionRange(kept.s, kept.e); }
+    }
+  }
+  function move(id, to) {
+    const from = settings.instruments.findIndex(x => x.id === id);
+    if (from < 0 || to < 0 || to >= settings.instruments.length || from === to) return;
+    const instruments = [...settings.instruments]; const [x] = instruments.splice(from, 1); instruments.splice(to, 0, x);
+    save({ instruments }); renderList(); sync();   // the cards move, their charts keep their views
+  }
+  async function removeTicker(id) {
+    const pos = settings.instruments.findIndex(i => i.id === id);
+    if (pos < 0) return;
+    await flushSave();
+    clearTimeout(ghosts.get(id)?.timer);
+    ghosts.set(id, { inst: settings.instruments[pos], pos, timer: setTimeout(() => { ghosts.delete(id); renderList(); }, 6000) });
+    renderList();
+    listEl.querySelector(`li[data-id="${CSS.escape(id)}"] .undo`)?.focus();
+    // the core removes it, keeps its alert level for Undo and sends the new list (settings event: that card goes)
+    try { await A.invoke('remove_ticker', { id }); }
+    catch (e) { console.warn('remove', e); clearTimeout(ghosts.get(id)?.timer); ghosts.delete(id); renderList(); }
+  }
+  async function undoRemove(id) {
+    const g = ghosts.get(id);
+    if (!g) return;
+    clearTimeout(g.timer); ghosts.delete(id);
+    await flushSave();
+    await A.invoke('restore_ticker', { id }).catch(e => console.warn('restore', e));
+    renderList();
   }
 
-  // add: search Yahoo (name, ticker, ISIN); an empty field lists the popular ETFs not yet added
-  const foundEl = document.getElementById('p-found'), searchEl = document.getElementById('p-search');
-  const presets = await A.invoke('presets');
-  let hits = [];
-  function renderFound() {
-    const have = new Set(settings.instruments.map(i => i.yahoo));
-    const q = searchEl.value.trim();
-    const rows = q ? hits.map(h => ({ name: h.name || h.short, sub: `${h.symbol} · ${h.exchange}${h.kind !== 'ETF' ? ' · ' + h.kind : ''}`, add: { id: h.symbol, isin: null, name: (h.short || h.name).slice(0, 22), full: h.name || h.short, yahoo: h.symbol } }))
-      : presets.map(p => ({ name: p.full, sub: `${p.yahoo.split('.')[0]} · ${p.isin}`, add: p }));
-    const list = rows.filter(r => !have.has(r.add.yahoo));
-    foundEl.innerHTML = list.length ? list.map((r, i) => `<li><span class="pm-text"><span class="pm-name">${A.esc(r.name)}</span><span class="pm-os">${A.esc(r.sub)}</span></span><button class="hb-action hb-action--secondary hb-action--small hb-action--icon" type="button" data-i="${i}" aria-label="Add ${A.esc(r.name)}">${A.ICON.plus}</button></li>`).join('')
-      : `<li><span class="pm-os">${q ? 'No matches' : 'All presets added'}</span></li>`;
-    foundEl.querySelectorAll('button').forEach(b => b.onclick = () => {
-      const inst = list[+b.dataset.i].add;
-      save({ instruments: [...settings.instruments, inst] });
-      renderList(); renderFound(); build(); loadAll();
-    });
-  }
-  let searchTimer = null;
-  searchEl.oninput = () => {
-    clearTimeout(searchTimer);
-    if (!searchEl.value.trim()) { hits = []; renderFound(); return; }
-    searchTimer = setTimeout(async () => { hits = await A.invoke('search', { query: searchEl.value.trim() }).catch(() => []); renderFound(); }, 350);
-  };
+  // add: name-first suggestions (shared add box); the new card loads on its own, the other charts stay as they are
+  const presets = await A.invoke('presets').catch(() => []);
+  const addBox = A.addBox(document.getElementById('p-search'), document.getElementById('p-found'), {
+    instruments: () => settings.instruments,
+    removed: () => settings.removed || [],
+    presets: () => presets,
+    async add(insts) {
+      const ids = new Set(settings.instruments.map(i => i.id)), yahoo = new Set(settings.instruments.map(i => i.yahoo));
+      const add = insts.filter(i => !ids.has(i.id) && !yahoo.has(i.yahoo) && ids.add(i.id) && yahoo.add(i.yahoo));
+      if (!add.length) return;
+      save({ instruments: [...settings.instruments, ...add] });
+      renderList(); addBox.refresh();
+      await flushSave();   // the core knows the ticker before its chart asks for bars
+      sync();
+    },
+    async restore(id) { await flushSave(); await A.invoke('restore_ticker', { id }).catch(e => console.warn('restore', e)); },
+    show(id) { open(false); focusChart(id); },
+  });
 
   // alarms and delivery
   const $ = id => document.getElementById(id);
@@ -310,20 +396,55 @@
   $('n-ntfy').onchange = e => save({ ntfy: e.target.checked });
   $('n-url').onchange = e => save({ ntfy_url: e.target.value.trim() });
   $('n-test').onclick = async () => {
-    $('n-status').textContent = 'Sending…';
-    try { await A.invoke('test_ntfy', { url: $('n-url').value.trim() }); $('n-status').textContent = 'Sent. Check your phone.'; }
-    catch (e) { $('n-status').textContent = 'Failed: ' + e; }
+    const st = $('n-status');
+    st.textContent = 'Sending…'; st.title = '';
+    try { await A.invoke('test_ntfy', { url: $('n-url').value.trim() }); st.textContent = 'Sent. Check your phone.'; }
+    catch (e) { st.textContent = 'Push failed. Check the topic URL.'; st.title = String(e); }
   };
   $('d-provider').onchange = e => save({ provider: e.target.value });
   $('d-key').onchange = e => save({ twelve_key: e.target.value.trim() });
   $('sys-auto').onchange = e => save({ autostart: e.target.checked });
-  $('s-clear').onclick = async () => { await A.invoke('clear_store'); panelInfo(); loadAll(); };
   $('s-refresh').onclick = () => A.invoke('refresh_now');
+
+  // stored data: one line, per-ticker details with Reload, the folder, and Clear all behind a confirm step
+  const mbText = b => (b / 1048576).toLocaleString(undefined, { maximumFractionDigits: b < 10 * 1048576 ? 1 : 0 }) + ' MB';
+  const day = t => new Date(t * 1000).toLocaleDateString();
+  let storeBytes = 0;
+  function renderStore(info) {
+    const list = info.tickers || [];
+    storeBytes = info.bytes;
+    const n = info.tickers ? list.length : settings.instruments.length;
+    $('s-info').textContent = `${mbText(info.bytes)} · ${n.toLocaleString()} ${n === 1 ? 'ticker' : 'tickers'}`;
+    $('s-folder').title = info.path || '';
+    const nameOf = id => settings.instruments.find(i => i.id === id)?.name || (settings.removed || []).find(r => r.inst.id === id)?.inst.name || id;
+    const listed = new Set(settings.instruments.map(i => i.id));
+    const offline = navigator.onLine === false;
+    $('s-list').innerHTML = list.length ? list.map(t => `<li data-id="${A.esc(t.id)}"><span class="pm-text"><span class="pm-name">${A.esc(nameOf(t.id))}</span>
+        <span class="pm-os">${t.bars.toLocaleString()} bars${t.bars ? ` · ${day(t.first)} to ${day(t.last)}` : ''}${listed.has(t.id) ? '' : ' · removed'}</span></span>
+        ${listed.has(t.id) ? `<button class="hb-action hb-action--secondary hb-action--small reload" type="button"${offline ? ' disabled title="Needs a connection"' : ' title="Download this ticker again"'}>Reload</button>` : ''}</li>`).join('')
+      : '<li><span class="pm-os">Nothing stored</span></li>';
+    $('s-list').querySelectorAll('.reload').forEach(b => b.onclick = async () => {
+      const id = b.closest('li').dataset.id;
+      b.disabled = true;
+      try {
+        await A.invoke('reload_ticker', { id });
+        const m = members.find(x => x.inst.id === id);
+        if (m) await load(m, true);   // refill now; the chart keeps its view
+      } catch (e) { console.warn('reload', e); b.title = 'Reload failed: ' + e; }
+      b.disabled = false;
+      panelInfo();
+    });
+  }
+  const confirmClear = on => { $('s-confirm').hidden = !on; $('s-clear').parentElement.hidden = on; if (on) $('s-clear-no').focus(); };
+  $('s-folder').onclick = () => A.invoke('open_data_folder').catch(e => console.warn('folder', e));
+  $('s-clear').onclick = () => { $('s-confirm-text').textContent = `Delete all stored data (${mbText(storeBytes)})?`; confirmClear(true); };
+  $('s-clear-no').onclick = () => { confirmClear(false); $('s-clear').focus(); };
+  $('s-clear-yes').onclick = async () => { confirmClear(false); await A.invoke('clear_store').catch(e => console.warn('clear', e)); panelInfo(); loadAll(); };
+  $('s-details').addEventListener('toggle', () => { if ($('s-details').open) panelInfo(); else confirmClear(false); });
 
   async function panelInfo() {
     const [info, log] = await Promise.all([A.invoke('store_info'), A.invoke('alarm_log')]);
-    const mb = (info.bytes / 1048576).toLocaleString(undefined, { maximumFractionDigits: 1 });
-    $('s-info').textContent = `${mb} MB on disk · ${info.bars.toLocaleString()} bars · ${settings.instruments.length} ETFs. Charts open from here; only missing bars are downloaded.`;
+    renderStore(info);
     $('d-calls').textContent = `Today: ${info.calls.yahoo || 0} Yahoo calls, ${info.calls.twelvedata || 0} Twelve Data of 800.`;
     $('p-log').innerHTML = log.length ? log.slice(0, 10).map(e => `<li><span class="pm-text"><span class="pm-name">${A.esc(e.text)}</span><span class="pm-os">${new Date(e.at * 1000).toLocaleString()}</span></span></li>`).join('') : '<li><span class="pm-os">None yet</span></li>';
   }
@@ -341,9 +462,12 @@
     for (const m of members) if (ids.has(m.inst.id)) load(m, false);
   });
   A.listen('settings', s => {
-    const rebuild = JSON.stringify(s.instruments) !== JSON.stringify(settings.instruments);
+    const prev = settings, same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
     settings = s;
-    if (rebuild) { renderList(); renderFound(); build(); loadAll(); }
+    const list = !same(s.instruments, prev.instruments), levels = !same(s.alarms?.levels, prev.alarms?.levels);
+    if (list || levels) renderList();
+    if (list) sync();   // only the added, removed or moved cards change
+    if (list || !same(s.removed, prev.removed)) addBox.refresh();
   });
   A.listen('alarm', async () => { await refreshAlarms(); for (const m of members) load(m, false); });
   A.listen('alarms-read', refreshAlarms);
@@ -356,6 +480,18 @@
   };
   A.listen('focus-chart', focusChart);
   A.listen('open-settings', () => open(true));
+  // keys: Ctrl+K opens the settings with the add field focused (no visible control); Ctrl+Z undoes the last remove while
+  // its Undo row shows (a text field with text keeps its own undo); Esc closes the panel (the add field uses Esc first)
+  document.addEventListener('keydown', e => {
+    const mod = (e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey, k = e.key.toLowerCase();
+    if (mod && k === 'k') { e.preventDefault(); open(true); addBox.focus(); }
+    else if (mod && k === 'z' && isOpen() && ghosts.size) {
+      const a = document.activeElement;
+      if (a?.matches?.('input, textarea') && a.value) return;
+      e.preventDefault();
+      undoRemove([...ghosts.keys()].at(-1));
+    } else if (e.key === 'Escape' && isOpen()) open(false);
+  });
   document.addEventListener('kit:themechange', () => {
     for (const m of members) {
       m.chart.applyOptions(A.chartOptions(false));
@@ -371,7 +507,6 @@
 
   bindAlarms();
   renderList();
-  renderFound();
   build();
   refreshAlarms();
   loadAll();

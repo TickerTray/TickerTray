@@ -1,6 +1,7 @@
 //! TickerTray core: candle store, providers, refresh scheduler, alarms, tray and windows.
 
 mod alarms;
+mod aliases;
 mod indicators;
 mod notify;
 mod portfolio;
@@ -40,6 +41,8 @@ pub struct Core {
     /// true while the desk (not the widget) is the current view
     desk_mode: Mutex<bool>,
     wake: tokio::sync::Notify,
+    /// Last housekeeping run (unix seconds); the scheduler runs it again a day later.
+    housekept: Mutex<i64>,
     config_dir: PathBuf,
     data_dir: PathBuf,
 }
@@ -215,11 +218,66 @@ fn save_settings(app: AppHandle, core: State<'_, Core>, mut settings: Settings) 
     if old.widget_pinned != settings.widget_pinned {
         apply_pin(&app, settings.widget_pinned);
     }
+    // the core owns "Recently removed": re-added ids leave it, tickers dropped by this save join it
+    settings.keep_removed_from(&old, now());
     settings::save(&core.config_dir, &settings).map_err(|e| e.to_string())?;
     *lock(&core.settings) = settings.clone();
     let _ = app.emit("settings", settings);
     core.wake.notify_one();
     Ok(())
+}
+
+/// Apply a change to the core's settings, save them and tell every window. `change` returns false (with nothing
+/// changed) when there is nothing to do; `missing` is then the error.
+fn update_settings(app: &AppHandle, core: &Core, missing: &str, change: impl FnOnce(&mut Settings) -> bool) -> Result<(), String> {
+    let s = {
+        let mut s = lock(&core.settings);
+        if !change(&mut s) {
+            return Err(missing.to_string());
+        }
+        s.clone()
+    };
+    settings::save(&core.config_dir, &s).map_err(|e| e.to_string())?;
+    let _ = app.emit("settings", s);
+    Ok(())
+}
+
+/// Remove a ticker at once (no confirmation): it goes to "Recently removed" with its position and price alert
+/// level; its candles stay in the store for 30 days.
+#[tauri::command]
+fn remove_ticker(app: AppHandle, core: State<'_, Core>, id: String) -> Result<(), String> {
+    update_settings(&app, &core, "unknown ticker", |s| s.remove_ticker(&id, now()))
+}
+
+/// Undo a removal: the ticker returns to its old position with its price alert level.
+#[tauri::command]
+fn restore_ticker(app: AppHandle, core: State<'_, Core>, id: String) -> Result<(), String> {
+    update_settings(&app, &core, "not recently removed", |s| s.restore_ticker(&id))?;
+    core.wake.notify_one();
+    Ok(())
+}
+
+/// Delete one ticker's stored candles so the next fill downloads them again.
+#[tauri::command]
+fn reload_ticker(core: State<'_, Core>, id: String) -> Result<(), String> {
+    core.store.delete_inst(&id).map_err(|e| e.to_string())?;
+    let prefix = format!("{id}|");
+    lock(&core.last_ok).retain(|k, _| !k.starts_with(&prefix));
+    core.wake.notify_one();
+    Ok(())
+}
+
+/// Show the data folder (candle store, alarm log) in the system file manager.
+#[tauri::command]
+fn open_data_folder(core: State<'_, Core>) -> Result<(), String> {
+    let opener = if cfg!(target_os = "windows") {
+        "explorer"
+    } else if cfg!(target_os = "macos") {
+        "open"
+    } else {
+        "xdg-open"
+    };
+    std::process::Command::new(opener).arg(&core.data_dir).spawn().map(|_| ()).map_err(|e| format!("{opener}: {e}"))
 }
 
 #[tauri::command]
@@ -306,17 +364,33 @@ fn mark_read(app: AppHandle, core: State<'_, Core>, id: Option<String>) {
 }
 
 #[derive(Serialize)]
+struct TickerStore {
+    id: String,
+    /// Bars of all resolutions.
+    bars: i64,
+    /// First and last daily bar (unix seconds, 0 without daily bars).
+    first: i64,
+    last: i64,
+}
+
+#[derive(Serialize)]
 struct StoreInfo {
     bytes: u64,
     bars: i64,
     calls: HashMap<String, u32>,
     path: String,
+    tickers: Vec<TickerStore>,
+    /// Ids with candles in the store that are not in the ticker list (removed, kept for 30 days).
+    removed_kept: usize,
 }
 
 #[tauri::command]
 fn store_info(core: State<'_, Core>) -> StoreInfo {
     let (bytes, bars) = core.store.info();
-    StoreInfo { bytes, bars, calls: lock(&core.calls).1.clone(), path: core.data_dir.display().to_string() }
+    let listed: HashSet<String> = lock(&core.settings).instruments.iter().map(|i| i.id.clone()).collect();
+    let tickers: Vec<TickerStore> = core.store.per_inst().into_iter().map(|x| TickerStore { id: x.id, bars: x.bars, first: x.first, last: x.last }).collect();
+    let removed_kept = tickers.iter().filter(|t| !listed.contains(&t.id)).count();
+    StoreInfo { bytes, bars, calls: lock(&core.calls).1.clone(), path: core.data_dir.display().to_string(), tickers, removed_kept }
 }
 
 #[tauri::command]
@@ -329,7 +403,7 @@ fn clear_store(core: State<'_, Core>) -> Result<(), String> {
 
 #[tauri::command]
 async fn test_ntfy(core: State<'_, Core>, url: String) -> Result<(), String> {
-    let e = AlarmEvent { at: now(), bar_t: now(), id: "test".into(), name: "TickerTray".into(), rule: "test".into(), text: "Test push: alarms reach this device.".into(), value: 0.0, read: true };
+    let e = AlarmEvent { at: now(), bar_t: now(), id: "test".into(), name: "TickerTray".into(), rule: "test".into(), text: "Test push: alerts reach this device.".into(), value: 0.0, read: true };
     // a test needs no app handle: ntfy only uses HTTP
     let n = notify::Ntfy { url };
     let url = if n.url.starts_with("http") { n.url.clone() } else { format!("https://{}", n.url) };
@@ -531,7 +605,7 @@ fn tray_alert(app: &AppHandle, on: bool) {
         icon
     };
     let _ = tray.set_icon(Some(img));
-    let _ = tray.set_tooltip(Some(if on { "TickerTray: new alarm" } else { "TickerTray" }));
+    let _ = tray.set_tooltip(Some(if on { "TickerTray: new alert" } else { "TickerTray" }));
 }
 
 fn build_tray(app: &AppHandle, pinned: bool) -> tauri::Result<()> {
@@ -545,8 +619,8 @@ fn build_tray(app: &AppHandle, pinned: bool) -> tauri::Result<()> {
             &pin,
             &PredefinedMenuItem::separator(app)?,
             &item("refresh", "Refresh now")?,
-            &item("pause1h", "Pause alarms for 1 hour")?,
-            &item("pauseday", "Pause alarms until tomorrow")?,
+            &item("pause1h", "Pause alerts for 1 hour")?,
+            &item("pauseday", "Pause alerts until tomorrow")?,
             &PredefinedMenuItem::separator(app)?,
             &item("settings", "Settings")?,
             &item("quit", "Quit")?,
@@ -686,9 +760,49 @@ async fn pointer_watch(app: AppHandle) {
     }
 }
 
+/// Automatic cache upkeep, at start and once a day: removals older than 30 days are forgotten and their candles
+/// deleted, intraday bars older than any chart shows are pruned, and the WAL is checkpointed.
+fn housekeeping(app: &AppHandle) {
+    let core = app.state::<Core>();
+    let now = now();
+    *lock(&core.housekept) = now;
+    let (s, expired) = {
+        let mut s = lock(&core.settings);
+        let expired = s.expire_removed(now);
+        (s.clone(), expired)
+    };
+    if expired {
+        let _ = settings::save(&core.config_dir, &s);
+        let _ = app.emit("settings", &s);
+    }
+    let keep: HashSet<String> = s.instruments.iter().map(|i| i.id.clone()).chain(s.removed.iter().map(|r| r.inst.id.clone())).collect();
+    match core.store.housekeep(&keep, now) {
+        Ok(done) if !done.deleted_ids.is_empty() || done.pruned_bars > 0 => eprintln!("housekeeping: deleted {:?}, pruned {} bars", done.deleted_ids, done.pruned_bars),
+        Ok(_) => {}
+        Err(e) => eprintln!("housekeeping: {e}"),
+    }
+}
+
+fn spawn_housekeeping(app: &AppHandle) {
+    let a = app.clone();
+    tauri::async_runtime::spawn_blocking(move || housekeeping(&a));
+}
+
 async fn scheduler(app: AppHandle) {
     loop {
         refresh_all(&app).await;
+        let due = {
+            let core = app.state::<Core>();
+            let mut last = lock(&core.housekept);
+            let due = now() - *last >= DAY;
+            if due {
+                *last = now();
+            }
+            due
+        };
+        if due {
+            spawn_housekeeping(&app);
+        }
         let secs = {
             let core = app.state::<Core>();
             plan(&app, &core).0
@@ -737,6 +851,7 @@ pub fn run() {
                 paused_until: Mutex::new(0),
                 desk_mode: Mutex::new(false),
                 wake: tokio::sync::Notify::new(),
+                housekept: Mutex::new(now()),
                 config_dir,
                 data_dir,
             });
@@ -753,6 +868,8 @@ pub fn run() {
                     }
                 }
             }
+            // cache upkeep in the background, off the start path; the scheduler repeats it daily
+            spawn_housekeeping(app.handle());
             tauri::async_runtime::spawn(scheduler(app.handle().clone()));
             tauri::async_runtime::spawn(pointer_watch(app.handle().clone()));
             Ok(())
@@ -786,6 +903,10 @@ pub fn run() {
             mark_read,
             store_info,
             clear_store,
+            remove_ticker,
+            restore_ticker,
+            reload_ticker,
+            open_data_folder,
             test_ntfy,
             win_pin,
             win_hide,

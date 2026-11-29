@@ -44,7 +44,7 @@
   function marks(m) {
     const name = m.row.querySelector('.w-name');
     name.innerHTML = A.esc(m.inst.name)
-      + (unread.has(m.inst.id) ? '<i class="flag" title="New alarm"></i>' : '')
+      + (unread.has(m.inst.id) ? '<i class="flag" title="New alert"></i>' : '')
       + (m.out?.stale ? `<i class="stale-mark" title="Data from ${m.out.last_fetch ? new Date(m.out.last_fetch * 1000).toLocaleTimeString() : 'before this start'}"></i>` : '');
   }
 
@@ -55,7 +55,12 @@
     if (!out.bars.length) { marks(m); return; }
     // the data swap itself is marked as ours (keepView), so its interim range never reaches the linked rows
     A.keepView(m, () => A.setMain(m, out.bars, 'candles'));
-    if (!m.viewSet) { A.setView(m, A.windowFor(out.bars, A.W_SPAN[candle])); m.viewSet = true; }
+    if (!m.viewSet) {
+      // a row added later takes the rows' current window instead of the default span
+      const lead = m.snapIn && bus.lead(m);
+      A.setView(m, lead?.view || A.windowFor(out.bars, A.W_SPAN[candle]));
+      m.snapIn = false; m.viewSet = true;
+    }
     showRow(m, null);
     marks(m);
   }
@@ -65,36 +70,66 @@
   async function load(m, fill, g = gen) {
     const args = { id: m.inst.id, candle };
     const out = await A.invoke('get_series', { ...args, window: 'widget' });
-    if (g !== gen) return;
+    if (g !== gen || m.dead) return;   // dead: the ticker was removed meanwhile
     draw(m, out);
     if (!fill) return;
     const changed = await A.invoke('fill_series', args).catch(e => { console.warn(m.inst.id, e); return false; });
-    if (!changed || g !== gen) return;
+    if (!changed || g !== gen || m.dead) return;
     const again = await A.invoke('get_series', { ...args, window: 'widget' });
-    if (g === gen) draw(m, again);
+    if (g === gen && !m.dead) draw(m, again);
+  }
+
+  const EMPTY = '<p class="w-empty">No tickers yet. Add them in the chart desk settings.</p>';
+  /** One row, appended to the rows card. */
+  function makeRow(inst) {
+    const row = document.createElement('div'); row.className = 'w-row';
+    row.innerHTML = `<div class="w-meta" title="${A.esc(inst.full)}: open in the chart desk"><span class="w-name"></span><span class="w-ch"></span></div><div class="w-chart"></div>`;
+    rowsEl.append(row);
+    const chart = A.LWC.createChart(row.querySelector('.w-chart'), A.chartOptions(true));
+    const m = { inst, chart, row, linked: true };
+    m.onHover = t => showRow(m, t);
+    A.track(m);
+    // the row value (change over the visible window) follows every move of the row, its own or a linked one
+    chart.timeScale().subscribeVisibleLogicalRangeChange(() => showRow(m, null));
+    row.querySelector('.w-meta').onclick = () => { A.invoke('open_desk', { id: m.inst.id }); A.invoke('mark_read', { id: m.inst.id }); };
+    bus.add(m);
+    marks(m);
+    return m;
   }
 
   function build() {
-    for (const m of members) { bus.remove(m); m.chart.remove(); }
+    for (const m of members) { m.dead = true; bus.remove(m); m.chart.remove(); }
     rowsEl.innerHTML = '';
-    members = settings.instruments.map(inst => {
-      const row = document.createElement('div'); row.className = 'w-row';
-      row.innerHTML = `<div class="w-meta" title="${A.esc(inst.full)}: open in the chart desk"><span class="w-name"></span><span class="w-ch"></span></div><div class="w-chart"></div>`;
-      rowsEl.append(row);
-      const chart = A.LWC.createChart(row.querySelector('.w-chart'), A.chartOptions(true));
-      const m = { inst, chart, row, linked: true };
-      m.onHover = t => showRow(m, t);
-      A.track(m);
-      // the row value (change over the visible window) follows every move of the row, its own or a linked one
-      chart.timeScale().subscribeVisibleLogicalRangeChange(() => showRow(m, null));
-      row.querySelector('.w-meta').onclick = () => { A.invoke('open_desk', { id: inst.id }); A.invoke('mark_read', { id: inst.id }); };
-      bus.add(m);
-      marks(m);
-      return m;
-    });
-    if (!members.length) rowsEl.innerHTML = '<p class="w-empty">No ETFs yet. Add some in the chart desk settings.</p>';
+    members = settings.instruments.map(makeRow);
+    if (!members.length) rowsEl.innerHTML = EMPTY;
     crosshair(hovering);
     fitHeight();
+  }
+
+  /** Bring the rows in line with settings.instruments without rebuilding the others: a removed ticker's row goes, an
+   *  added one is created and loads on its own, a new order moves the rows. The other rows keep their data and view. */
+  function sync() {
+    const want = new Map(settings.instruments.map(i => [i.id, i]));
+    const byId = new Map();
+    for (const m of members) {
+      const w = want.get(m.inst.id);
+      if (!w || w.yahoo !== m.inst.yahoo) { m.dead = true; bus.remove(m); m.chart.remove(); m.row.remove(); }
+      else byId.set(m.inst.id, m);
+    }
+    rowsEl.querySelector(':scope > .w-empty')?.remove();
+    const fresh = [];
+    members = settings.instruments.map(inst => {
+      let m = byId.get(inst.id);
+      if (m) { m.inst = inst; m.row.querySelector('.w-meta').title = `${inst.full}: open in the chart desk`; marks(m); }
+      else { m = makeRow(inst); m.snapIn = true; fresh.push(m); }
+      return m;
+    });
+    let at = rowsEl.firstElementChild;
+    for (const m of members) { if (m.row !== at) rowsEl.insertBefore(m.row, at); at = m.row.nextElementSibling; }
+    if (!members.length) rowsEl.innerHTML = EMPTY;
+    crosshair(hovering);
+    fitHeight();
+    for (const m of fresh) load(m, true);
   }
 
   // The window holds the top bar and the rows (at most 80 % of the screen; more rows scroll); the width stays the
@@ -115,7 +150,7 @@
 
   async function loadAll() {
     const g = ++gen;
-    for (const m of members) { m.times = []; m.viewSet = false; m.view = null; m.out = null; }
+    for (const m of members) { m.times = []; m.viewSet = false; m.snapIn = false; m.view = null; m.out = null; }
     for (const m of members) await load(m, false, g);       // from the store first: instant
     await Promise.all(members.map(m => load(m, true, g)));  // then only what is missing
   }
@@ -146,12 +181,12 @@
     for (const m of members) if (ids.has(m.inst.id)) load(m, false);
   });
   A.listen('settings', s => {
-    const rebuild = JSON.stringify(s.instruments) !== JSON.stringify(settings.instruments);
+    const changed = JSON.stringify(s.instruments) !== JSON.stringify(settings.instruments);
     settings = s; showPin();
     const recandle = s.widget_candle !== candle;
     if (recandle) { candle = s.widget_candle; A.press(document.getElementById('w-tf'), candle); }
-    if (rebuild) build();
-    if (rebuild || recandle) loadAll();
+    if (changed) sync();   // only the added, removed or moved rows change
+    if (recandle) loadAll();
   });
   A.listen('alarm', refreshAlarms);
   A.listen('alarms-read', refreshAlarms);
