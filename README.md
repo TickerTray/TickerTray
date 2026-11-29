@@ -1,6 +1,6 @@
 # TickerTray: live stock and ETF charts in your system tray
 
-TickerTray is a free desktop app for Windows, macOS and Linux. A small widget shows live candlestick charts of your ETFs, stocks and indices, and the tray icon (menu bar on macOS, panel on Linux) shows or hides it. One click opens the chart desk, where every chart zooms, scrolls and changes candle size together. Alerts on price, daily moves and indicators reach you on your desktop and on your phone.
+TickerTray is a simple, lightweight stock and ETF tracker for Windows, macOS and Linux. It lives in the system tray.
 
 Website and downloads: https://tebjan.github.io/TickerTray/
 
@@ -8,17 +8,11 @@ Website and downloads: https://tebjan.github.io/TickerTray/
 
 ## Features
 
-- The widget shows each ticker as a mini candlestick chart with its change, all on one time axis. It is a normal window; pin it if you want it to stay on top.
-- The chart desk has one full-width chart per ticker. Candle size, range, zoom, scrolling and the crosshair move all charts together, and you can unlink any chart.
-- Charts use TradingView Lightweight Charts: candles, line or area, wheel zoom and drag to pan.
-- Candles come in 15 minutes, 1 hour, 4 hours, 1 day and 1 week, with ranges from one day to five years. Each range picks a suitable candle size.
-- Indicators: SMA 50, SMA 200, Bollinger Bands, RSI and volume.
-- Alerts fire when a fund falls 10, 15 or 20 % below its 52-week high, drops unusually far in one day, reaches an RSI below 30, closes below its 200-day average, or hits a price you set. They arrive as desktop notifications and, through [ntfy](https://ntfy.sh), on your phone.
-- You can track any Yahoo Finance symbol: ETFs such as MSCI World, FTSE All-World, S&P 500 and Nasdaq 100, stocks, indices and crypto. Search by name, ticker or ISIN. Popular UCITS ETFs on Xetra are preset.
-- A local candle store opens charts at once and downloads only the bars that are missing. Refreshes follow the candle size and pause outside trading hours.
-- The installer is about 3 MB because the app uses the system's web view instead of bundling a browser.
-- There is no account and no tracking. Settings and data stay on your computer.
-- Light and dark themes follow your system.
+- Desktop widget with a live candlestick chart per ticker
+- Chart desk with synced charts and indicators (SMA, Bollinger Bands, RSI, volume)
+- Alerts on price, daily moves and indicators, on the desktop and the phone (ntfy)
+- Any Yahoo Finance symbol: ETFs, stocks, indices, crypto
+- 3 MB installer, no account, no tracking, data stays on your computer
 
 ## Download
 

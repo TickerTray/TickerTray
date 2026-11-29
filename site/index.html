@@ -85,7 +85,7 @@
     <div class="container">
       <div>
         <h1>Live ETF charts on your desktop</h1>
-        <p class="lead">A small widget shows candlestick charts of your funds and alerts you when they move.</p>
+        <p class="lead">A simple, lightweight stock and ETF tracker with alerts.</p>
         <div class="actions">
           <a id="dl" class="btn" href="https://github.com/tebjan/TickerTray/releases/latest"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8m0 0L4.5 6.5M8 10l3.5-3.5M3 13h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="dl-label">Download, free</span></a>
           <a class="ghost" href="https://github.com/tebjan/TickerTray">Source on GitHub</a>
@@ -100,25 +100,24 @@
   <section class="tally container" aria-labelledby="tally-h">
     <h2 id="tally-h">Free and open source</h2>
     <dl>
-      <div><dt>3<small> MB</small></dt><dd>installer, because it uses the system’s web view</dd></div>
-      <div><dt>5</dt><dd>candle sizes from 15 minutes to one week</dd></div>
-      <div><dt>6</dt><dd>ranges from one day to five years</dd></div>
-      <div><dt>0</dt><dd>accounts to create; your data stays on your computer</dd></div>
+      <div><dt>3<small> MB</small></dt><dd>installer</dd></div>
+      <div><dt>15<small> min</small></dt><dd>to weekly candles</dd></div>
+      <div><dt>5<small> years</small></dt><dd>of history</dd></div>
+      <div><dt>0</dt><dd>accounts or tracking</dd></div>
     </dl>
   </section>
 
   <section class="moments" id="look" aria-labelledby="look-h">
     <div class="container">
       <div>
-        <h2 id="look-h">The widget and the desk</h2>
+        <h2 id="look-h">Widget and chart desk</h2>
         <ul class="tour" role="tablist" aria-label="Views">
-          <li><button type="button" role="tab" aria-selected="true" data-view="rest">Widget<span class="line">Each row shows a fund, its change and its candles.</span></button></li>
-          <li><button type="button" role="tab" aria-selected="false" data-view="open">Widget, clicked<span class="line">Click it to change the candle size and see the time axis.</span></button></li>
-          <li><button type="button" role="tab" aria-selected="false" data-view="desk">Chart desk<span class="line">One large chart per fund. Zoom and scroll move all of them together.</span></button></li>
+          <li><button type="button" role="tab" aria-selected="true" data-view="desk">Chart desk<span class="line">Synced charts with indicators.</span></button></li>
+          <li><button type="button" role="tab" aria-selected="false" data-view="rest">Widget<span class="line">All your tickers in one small window.</span></button></li>
         </ul>
       </div>
       <div class="glass pane" role="tabpanel">
-        <div data-slot="tour" data-alt="One view of TickerTray"><img class="for-dark" src="img/widget-rest-dark.png" alt="The widget at rest" width="570" height="407"><img class="for-light" src="img/widget-rest-light.png" alt="The widget at rest" width="570" height="407"></div>
+        <div data-slot="tour" data-alt="One view of TickerTray" data-fit="cover"><img class="for-dark" src="img/desk-dark.png" alt="The chart desk with synced candlestick charts" width="2880" height="1800"><img class="for-light" src="img/desk-light.png" alt="The chart desk with synced candlestick charts" width="2880" height="1800"></div>
       </div>
     </div>
   </section>
@@ -127,8 +126,8 @@
     <div class="container">
       <div>
         <h2 id="alerts-h">Alerts</h2>
-        <p class="lead">Set alerts on price, daily moves, distance from the 52-week high or indicators. TickerTray checks them after every refresh, even with all windows closed.</p>
-        <p class="via">Alerts appear on your desktop, and on your phone if you use <a href="https://ntfy.sh">ntfy</a>.</p>
+        <p class="lead">On price, daily moves and indicators.</p>
+        <p class="via">On your desktop and your phone (<a href="https://ntfy.sh">ntfy</a>).</p>
       </div>
       <div class="glass run">
         <table>
@@ -155,8 +154,8 @@
           <li><span><b>Linux</b><small>Panel, AppImage or deb</small></span><a class="ghost" data-os="linux" href="https://github.com/tebjan/TickerTray/releases/latest">AppImage</a></li>
         </ul>
       </div>
-      <figure class="glass">
-        <div data-slot="desk" data-alt="The TickerTray chart desk" data-fit="cover"><img class="for-dark" src="img/desk-dark.png" alt="The TickerTray chart desk in dark mode: synced candlestick charts with moving average and volume" width="2880" height="1800" loading="lazy"><img class="for-light" src="img/desk-light.png" alt="The TickerTray chart desk in light mode" width="2880" height="1800" loading="lazy"></div>
+      <figure class="glass get__widget">
+        <div data-slot="widget-open" data-alt="The TickerTray widget with its controls" style="aspect-ratio: 570 / 510"><img class="for-dark" src="img/widget-open-dark.png" alt="The TickerTray widget with candle sizes and time axis" width="570" height="510" loading="lazy"><img class="for-light" src="img/widget-open-light.png" alt="The TickerTray widget in light mode" width="570" height="510" loading="lazy"></div>
       </figure>
     </div>
   </section>
@@ -180,7 +179,7 @@ showMode();
 
 // the tour: one pane, three views
 // each view has a dark and a light screenshot; the CSS shows the one for the page mode
-const views = { rest: ['widget-rest', 'The widget at rest', ''], open: ['widget-open', 'The widget clicked, with candle sizes above and the time axis below', ''], desk: ['desk', 'The chart desk with synced candlestick charts', 'cover'] };
+const views = { rest: ['widget-rest', 'The widget with all tickers', ''], desk: ['desk', 'The chart desk with synced candlestick charts', 'cover'] };
 document.querySelectorAll('.tour button').forEach(b => b.addEventListener('click', () => {
   document.querySelectorAll('.tour button').forEach(x => x.setAttribute('aria-selected', String(x === b)));
   const [name, alt, fit] = views[b.dataset.view];

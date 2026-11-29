@@ -107,6 +107,8 @@ body { font-weight: 400; }
 .get figure { margin: 0; padding: var(--space-md); }
 .get figure [data-slot] { aspect-ratio: 16 / 10; border-radius: var(--radius-inner); }
 .get figure [data-slot] > img { object-position: 0 0; }
+.get figure.get__widget { justify-self: center; width: min(100%, 440px); }
+.get figure.get__widget [data-slot] { aspect-ratio: auto; background: transparent; }
 /* the desk screenshot follows the page mode */
 [data-scheme="dark"] .for-light, [data-scheme="light"] .for-dark { display: none; }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
