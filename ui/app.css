@@ -21,10 +21,9 @@ body.widget-page { margin: 0; overflow: hidden; background: var(--raised); }
 /* fixed row geometry as in the mockup: the chart has a fixed height (an autosized chart in a growing row grows forever) */
 .w-row { display: grid; grid-template-columns: 7.4rem minmax(0, 1fr); align-items: center; gap: .5rem; flex: none; height: 3.1rem; border-bottom: 1px solid var(--line); }
 .w-row:last-child { border-bottom: 0; }
-.w-meta { display: grid; grid-template-columns: 1fr auto; row-gap: .1rem; min-width: 0; cursor: pointer; }
-.w-name { font-weight: 600; font-size: .84rem; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; grid-column: 1 / -1; }
-.w-px { font-size: .78rem; color: var(--ink-2); font-variant-numeric: tabular-nums; }
-.w-ch { font-size: .74rem; font-weight: 600; font-variant-numeric: tabular-nums; justify-self: end; }
+.w-meta { display: flex; flex-direction: column; gap: .1rem; min-width: 0; cursor: pointer; }
+.w-name { font-weight: 600; font-size: .84rem; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.w-ch { font-size: .78rem; font-weight: 600; font-variant-numeric: tabular-nums; }
 .w-chart { height: 2.8rem; min-width: 0; }
 .w-axis { height: 1.4rem; margin-left: 7.9rem; flex: none; }
 .w-empty { color: var(--quiet); font-size: .8rem; padding: var(--space) 0; }

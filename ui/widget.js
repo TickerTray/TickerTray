@@ -22,9 +22,9 @@
     if (!bars?.length) return;
     const r = m.chart.timeScale().getVisibleLogicalRange();
     const firstVisible = bars[Math.max(0, Math.min(bars.length - 1, Math.ceil(r?.from ?? 0)))];
+    // no price in the widget (owner: prices say little here); only the change over the visible window, or up to the hovered bar
     const hovered = t && m.byTime.get(t);
     const close = hovered ? hovered.close : bars.at(-1).c;
-    m.row.querySelector('.w-px').textContent = A.eur.format(close);
     const ch = (close / firstVisible.c - 1) * 100, el = m.row.querySelector('.w-ch');
     el.textContent = A.pct(ch); el.className = 'w-ch ' + (ch >= 0 ? 'up' : 'down');
   }
@@ -70,7 +70,7 @@
     first = true;
     members = settings.instruments.map(inst => {
       const row = document.createElement('div'); row.className = 'w-row';
-      row.innerHTML = `<div class="w-meta" title="${A.esc(inst.full)}: open in the chart desk"><span class="w-name"></span><span class="w-px"></span><span class="w-ch"></span></div><div class="w-chart"></div>`;
+      row.innerHTML = `<div class="w-meta" title="${A.esc(inst.full)}: open in the chart desk"><span class="w-name"></span><span class="w-ch"></span></div><div class="w-chart"></div>`;
       rowsEl.append(row);
       const chart = A.LWC.createChart(row.querySelector('.w-chart'), A.chartOptions(true));
       const m = { inst, chart, row, linked: true };

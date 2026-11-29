@@ -17,7 +17,18 @@
   const pct = v => (v >= 0 ? '+' : '') + v.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
-  const col = n => KitUI.cssColor(n) || '#888';
+  // Theme tokens can resolve to color(srgb ...) (color-mix in dark mode), which Lightweight Charts cannot parse: it then throws
+  // on every crosshair move and that aborts drag panning. Every colour handed to a chart goes through a canvas to plain rgba().
+  const probe = document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+  function rgba(c) {
+    probe.clearRect(0, 0, 1, 1);
+    probe.fillStyle = '#000';
+    probe.fillStyle = c;
+    probe.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = probe.getImageData(0, 0, 1, 1).data;
+    return `rgba(${r}, ${g}, ${b}, ${+(a / 255).toFixed(3)})`;
+  }
+  const col = n => rgba(KitUI.cssColor(n) || '#888');
   function alpha(c, a) {   // cssColor gives rgb() or hex; the chart needs rgba()
     const n = c.startsWith('#') ? [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)) : (c.match(/[\d.]+/g) || [128, 128, 128]).slice(0, 3);
     return `rgba(${n.join(', ')}, ${a})`;
