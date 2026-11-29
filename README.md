@@ -10,7 +10,7 @@ Website and downloads: https://tebjan.github.io/TickerTray/
 
 - Desktop widget with a live candlestick chart per ticker
 - Chart desk with synced charts and indicators (SMA, Bollinger Bands, RSI, volume)
-- Alerts on price, daily moves and indicators, on the desktop and the phone (ntfy)
+- Calm alerts in both directions: a big fall from the high, back at the high, an unusual day, your own prices. About 4 to 7 per ticker per year, on the desktop and the phone (ntfy)
 - Any Yahoo Finance symbol: ETFs, stocks, indices, crypto
 - 3 MB installer, no account, no tracking, data stays on your computer
 
@@ -34,7 +34,7 @@ Click the widget to show the candle sizes and buttons above it and the time axis
 
 In the desk, the buttons along the top set candle size and range, the Indicators menu adds indicators, and the Linked toggle couples the charts. The wheel zooms and dragging pans.
 
-The settings sidebar (top left in the desk) holds the refresh interval, your tickers (search, reorder by drag, a price alert per ticker), the alert rules, ntfy push, the data source, the candle store and start with the computer.
+The settings sidebar (top left in the desk) holds the refresh interval, your tickers (search, reorder by drag, a lower and an upper price per ticker), the alert rules, ntfy push, the data source, the candle store and start with the computer.
 
 Settings live in `%APPDATA%\TickerTray` on Windows, `~/Library/Application Support/TickerTray` on macOS and `~/.config/TickerTray` on Linux.
 

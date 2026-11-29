@@ -47,7 +47,7 @@
     { "@type": "Question", "name": "Is TickerTray free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. TickerTray is free and open source, with no account, no ads and no tracking." } },
     { "@type": "Question", "name": "Which stocks and ETFs can I track?", "acceptedAnswer": { "@type": "Answer", "text": "Any symbol from any exchange: ETFs such as MSCI World, Emerging Markets, S&P 500 and STOXX Europe 600, stocks, indices, gold, Bitcoin and other crypto. Search by name, ticker or ISIN." } },
     { "@type": "Question", "name": "Are the prices real-time?", "acceptedAnswer": { "@type": "Answer", "text": "Prices come from Yahoo Finance and can be delayed by a few minutes depending on the exchange. TickerTray refreshes as often as the candle size needs, from every minute for 15-minute candles to hourly for weekly candles, and pauses outside trading hours." } },
-    { "@type": "Question", "name": "How do the alerts work?", "acceptedAnswer": { "@type": "Answer", "text": "TickerTray checks daily candles after every refresh: price below the 52-week high by 10, 15 or 20 percent, an unusually large daily drop, RSI below 30, a close below the 200-day average, or your own price level. Each alert fires once and re-arms when the condition clears. Alerts arrive as desktop notifications and, optionally, as push messages on your phone through ntfy." } },
+    { "@type": "Question", "name": "How do the alerts work?", "acceptedAnswer": { "@type": "Answer", "text": "TickerTray checks daily prices after every refresh and tells you, in plain words, when a ticker falls far below its high (the levels widen for volatile tickers such as Bitcoin), when it gets back to its old high, when it has an unusually big day up or down, or when it reaches a price you set. That is about 4 to 7 alerts per ticker per year. Several alerts on one day arrive as one notification, on the desktop and, optionally, on your phone through ntfy." } },
     { "@type": "Question", "name": "Does it work on Windows, macOS and Linux?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. TickerTray runs in the Windows system tray, the macOS menu bar and the Linux panel, with a 3 MB installer that uses the OS's native web renderer." } },
     { "@type": "Question", "name": "Where is my data stored?", "acceptedAnswer": { "@type": "Answer", "text": "Only on your computer: your ticker list, settings, alert log and a local candle store that makes charts open instantly." } }
   ]
@@ -125,7 +125,7 @@
     <div class="container">
       <div>
         <h2 id="alerts-h">Alerts</h2>
-        <p class="lead">On price, daily moves and indicators.</p>
+        <p class="lead">Big falls, recoveries, unusual days and your own prices. A few a year, never noise.</p>
         <p class="via">On your desktop and your phone (<a href="https://ntfy.sh">ntfy</a>).</p>
       </div>
       <div class="glass run">
@@ -133,9 +133,9 @@
           <caption class="sr-only">Alerts this week</caption>
           <tbody>
             <tr><td>EM IMI</td><td class="level">14.7 % below high</td><td class="state">Fired</td></tr>
-            <tr><td>MSCI World</td><td class="level">RSI and drawdown</td><td class="state off">Watching</td></tr>
-            <tr><td>S&amp;P 500</td><td class="level">RSI and drawdown</td><td class="state off">Watching</td></tr>
-            <tr><td>FTSE All-World</td><td class="level">RSI and drawdown</td><td class="state off">Watching</td></tr>
+            <tr><td>MSCI World</td><td class="level">High, swings, your prices</td><td class="state off">Watching</td></tr>
+            <tr><td>S&amp;P 500</td><td class="level">High, swings, your prices</td><td class="state off">Watching</td></tr>
+            <tr><td>FTSE All-World</td><td class="level">High, swings, your prices</td><td class="state off">Watching</td></tr>
           </tbody>
         </table>
         <p class="open">Nasdaq 100 is 12.8 % below its 52-week high <b>New</b></p>

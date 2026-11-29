@@ -22,7 +22,7 @@
 - Chart desk: one full-width chart per ticker; timeframe, zoom, scroll and crosshair synced across charts, any chart can be unlinked.
 - Candle sizes 15 minutes, 1 hour, 4 hours, 1 day, 1 week; range presets 1D, 1W, 1M, 3M, 1Y, 5Y.
 - Indicators: SMA 50, SMA 200, Bollinger Bands, RSI(14), volume.
-- Alerts: below the 52-week high (10/15/20 %), unusual daily drop (2 standard deviations), RSI below 30, close below the 200-day average, user price levels; desktop notifications and phone push via ntfy.
+- Alerts, both directions, in plain language: down from the 52-week high at 10, 20 and 30 % (levels widened for volatile tickers, about 25, 50 and 75 % for Bitcoin); back at the previous high after a fall of 10 % or more; an unusual day (a move beyond 3 standard deviations, up or down, at most once a week); the user's own lower and upper price per ticker. Measured on 5 years of data: about 4.5 to 7.5 automatic alerts per ticker per year. Several alerts in one check become one notification. Optional: big week or month, a monthly 10-month trend check, the 200-day average crossing, a note before the savings-plan date. No buy or sell wording. Desktop notifications and phone push via ntfy.
 - Data: Yahoo Finance (no key), Twelve Data as optional fallback. Any symbol from any exchange: ETFs, stocks, indices, crypto, currencies and futures, each in its own currency and trading hours. Default list for new users: iShares Core MSCI World (EUNL), iShares Core MSCI EM IMI (IS3N), iShares Core S&P 500 (SXR8), iShares STOXX Europe 600 (EXSA), Xetra-Gold (4GLD) and Bitcoin in EUR.
 - Local candle store (SQLite): charts open instantly, only missing bars are downloaded.
 - Built with Tauri 2 (Rust) and TradingView Lightweight Charts.
