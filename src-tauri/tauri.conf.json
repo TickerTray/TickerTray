@@ -15,6 +15,7 @@
         "create": false,
         "title": "TickerTray",
         "url": "widget.html",
+        "additionalBrowserArgs": "--disable-gpu --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection",
         "width": 380,
         "height": 340,
         "minWidth": 280,
@@ -23,6 +24,7 @@
         "resizable": true,
         "skipTaskbar": true,
         "alwaysOnTop": false,
+        "focus": false,
         "transparent": true,
         "shadow": false,
         "visible": false
@@ -32,6 +34,7 @@
         "create": false,
         "title": "TickerTray",
         "url": "desk.html",
+        "additionalBrowserArgs": "--disable-gpu --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection",
         "width": 1280,
         "height": 900,
         "minWidth": 640,

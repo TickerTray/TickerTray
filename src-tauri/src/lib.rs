@@ -22,6 +22,7 @@ use tauri::image::Image;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Emitter, Manager, State, WebviewWindow, WindowEvent, Wry};
+use tauri_plugin_window_state::{AppHandleExt, StateFlags};
 
 const DAY: i64 = 86_400;
 
@@ -300,19 +301,20 @@ fn win_pin(app: AppHandle, core: State<'_, Core>, on: bool) -> Result<(), String
     Ok(())
 }
 
+// Window commands are async so the window work never runs on the main thread (see show_widget).
 #[tauri::command]
-fn win_hide(app: AppHandle, window: WebviewWindow) {
+async fn win_hide(app: AppHandle, window: WebviewWindow) {
     hide_window(&app, &window);
 }
 
 #[tauri::command]
-fn open_desk(app: AppHandle, id: Option<String>) {
+async fn open_desk(app: AppHandle, id: Option<String>) {
     show_desk(&app, id, false);
 }
 
 /// The desk's "back to widget" icon.
 #[tauri::command]
-fn open_widget(app: AppHandle) {
+async fn open_widget(app: AppHandle) {
     show_widget(&app);
 }
 
@@ -331,15 +333,67 @@ fn set_widget_visible(app: &AppHandle, visible: bool) {
     let _ = settings::save(&core.config_dir, &s);
 }
 
-// The widget and the desk replace each other: one is visible at a time (owner, 2026-11-29).
-fn show_widget(app: &AppHandle) {
-    if let Some(d) = app.get_webview_window("desk") {
-        let _ = d.hide();
+// The widget and the desk replace each other: one is visible at a time (owner, 2026-11-29). A window exists only
+// while it is shown: each one costs a WebView2 renderer process (about 50 to 65 MB), so a hidden window is destroyed
+// and built again from its config entry when it is shown. Hidden in the tray, the app runs no renderer at all.
+
+/// The window with this label, built from its tauri.conf.json entry if it does not exist. `query` is appended to the
+/// page address so a freshly built page knows what to show (the page reads it on load).
+fn window(app: &AppHandle, label: &str, query: &str) -> Option<WebviewWindow> {
+    if let Some(w) = app.get_webview_window(label) {
+        return Some(w);
     }
-    if let Some(w) = app.get_webview_window("widget") {
-        let _ = w.unminimize();
-        let _ = w.show();
-        let _ = w.set_focus();
+    let mut cfg = app.config().app.windows.iter().find(|c| c.label == label)?.clone();
+    if !query.is_empty() {
+        if let tauri::WebviewUrl::App(path) = &cfg.url {
+            cfg.url = tauri::WebviewUrl::App(format!("{}?{query}", path.display()).into());
+        }
+    }
+    // the widget is built already visible: with "focus": false Windows then shows it without activating it, while a
+    // later show() would take focus from the user's current window
+    if label == "widget" {
+        cfg.visible = true;
+    }
+    let w = tauri::WebviewWindowBuilder::from_config(app, &cfg).ok()?.build().ok()?;
+    if label == "widget" {
+        let _ = w.set_always_on_top(lock(&app.state::<Core>().settings).widget_pinned);
+    }
+    Some(w)
+}
+
+/// Destroy a window (after saving its position and size) so its renderer process ends.
+fn drop_window(app: &AppHandle, label: &str) {
+    if let Some(w) = app.get_webview_window(label) {
+        let _ = app.save_window_state(StateFlags::all() & !StateFlags::VISIBLE);
+        let _ = w.destroy();
+    }
+}
+
+// On Windows, building a webview from the main thread (synchronous commands, tray, menu and window event handlers)
+// deadlocks (wry#583). These entry points therefore run the window work on a background task.
+fn show_widget(app: &AppHandle) {
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move { show_widget_now(&a) });
+}
+
+fn show_desk(app: &AppHandle, focus: Option<String>, settings_panel: bool) {
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move { show_desk_now(&a, focus, settings_panel) });
+}
+
+fn toggle_widget(app: &AppHandle) {
+    let a = app.clone();
+    tauri::async_runtime::spawn(async move { toggle_widget_now(&a) });
+}
+
+fn show_widget_now(app: &AppHandle) {
+    drop_window(app, "desk");
+    // shown without taking focus: the widget sits on the desktop and must never pull focus from the user's work
+    if let Some(w) = window(app, "widget", "") {
+        if !w.is_visible().unwrap_or(false) || w.is_minimized().unwrap_or(false) {
+            let _ = w.unminimize();
+            let _ = w.show();
+        }
     }
     *lock(&app.state::<Core>().desk_mode) = false;
     set_widget_visible(app, true);
@@ -347,48 +401,55 @@ fn show_widget(app: &AppHandle) {
 }
 
 fn hide_window(app: &AppHandle, w: &WebviewWindow) {
-    let _ = w.hide();
     if w.label() == "widget" {
         set_widget_visible(app, false);
     }
+    drop_window(app, w.label());
 }
 
 /// Tray click: hide whatever is shown, or bring back the last one (widget or desk).
-fn toggle_widget(app: &AppHandle) {
-    let (widget, desk) = (app.get_webview_window("widget"), app.get_webview_window("desk"));
-    let shown = |w: &Option<WebviewWindow>| w.as_ref().and_then(|w| w.is_visible().ok()).unwrap_or(false);
-    if shown(&desk) {
-        if let Some(d) = &desk {
-            let _ = d.hide();
-        }
-    } else if shown(&widget) {
-        if let Some(w) = &widget {
-            hide_window(app, w);
-        }
+fn toggle_widget_now(app: &AppHandle) {
+    if app.get_webview_window("desk").is_some() {
+        drop_window(app, "desk");
+    } else if let Some(w) = app.get_webview_window("widget") {
+        hide_window(app, &w);
     } else if *lock(&app.state::<Core>().desk_mode) {
-        show_desk(app, None, false);
+        show_desk_now(app, None, false);
     } else {
-        show_widget(app);
+        show_widget_now(app);
     }
 }
 
-fn show_desk(app: &AppHandle, focus: Option<String>, settings_panel: bool) {
-    if let Some(w) = app.get_webview_window("widget") {
-        let _ = w.hide();
-    }
+fn show_desk_now(app: &AppHandle, focus: Option<String>, settings_panel: bool) {
+    drop_window(app, "widget");
     *lock(&app.state::<Core>().desk_mode) = true;
-    if let Some(w) = app.get_webview_window("desk") {
+    let existed = app.get_webview_window("desk").is_some();
+    let mut query = Vec::new();
+    if let Some(id) = &focus {
+        query.push(format!("focus={}", urlencoding_min(id)));
+    }
+    if settings_panel {
+        query.push("settings=1".to_string());
+    }
+    if let Some(w) = window(app, "desk", &query.join("&")) {
         let _ = w.unminimize();
         let _ = w.show();
         let _ = w.set_focus();
-        if let Some(id) = focus {
-            let _ = app.emit_to("desk", "focus-chart", id);
-        }
-        if settings_panel {
-            let _ = app.emit_to("desk", "open-settings", ());
+        if existed {
+            if let Some(id) = focus {
+                let _ = app.emit_to("desk", "focus-chart", id);
+            }
+            if settings_panel {
+                let _ = app.emit_to("desk", "open-settings", ());
+            }
         }
     }
     app.state::<Core>().wake.notify_one();
+}
+
+/// Percent-encodes the characters of an instrument id that would break a query string.
+fn urlencoding_min(s: &str) -> String {
+    s.chars().map(|c| if c.is_ascii_alphanumeric() || "-._~".contains(c) { c.to_string() } else { format!("%{:02X}", c as u32) }).collect()
 }
 
 fn apply_pin(app: &AppHandle, on: bool) {
@@ -595,7 +656,7 @@ async fn scheduler(app: AppHandle) {
 
 pub fn run() {
     use tauri_plugin_autostart::MacosLauncher;
-    use tauri_plugin_window_state::StateFlags;
+
 
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_widget(app)))
@@ -632,20 +693,15 @@ pub fn run() {
             });
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
-            // windows are created only now, so their pages never call the core before it exists
-            for cfg in app.config().app.windows.clone() {
-                tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?.build()?;
-            }
+            // windows are created only now (so their pages never call the core before it exists) and only when shown
             build_tray(app.handle(), s.widget_pinned)?;
             tray_alert(app.handle(), unread);
-            if let Some(w) = app.get_webview_window("widget") {
-                w.set_always_on_top(s.widget_pinned)?;
-                if first_run {
-                    use tauri_plugin_positioner::{Position, WindowExt};
-                    let _ = w.as_ref().window().move_window(Position::BottomRight);
-                }
-                if s.widget_visible {
-                    w.show()?;
+            if s.widget_visible || first_run {
+                if let Some(w) = window(app.handle(), "widget", "") {
+                    if first_run {
+                        use tauri_plugin_positioner::{Position, WindowExt};
+                        let _ = w.as_ref().window().move_window(Position::BottomRight);
+                    }
                 }
             }
             tauri::async_runtime::spawn(scheduler(app.handle().clone()));
@@ -653,13 +709,19 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
+            // the widget opens its bars while focused; the core's focus event is the reliable signal on all systems
+            if let WindowEvent::Focused(on) = event {
+                if window.label() == "widget" {
+                    let _ = window.emit_to("widget", "widget-focus", *on);
+                }
+            }
             if let WindowEvent::CloseRequested { api, .. } = event {
                 api.prevent_close();
                 if window.label() == "desk" {
                     show_widget(window.app_handle()); // closing the desk goes back to the widget
                 } else {
-                    let _ = window.hide();
                     set_widget_visible(window.app_handle(), false);
+                    drop_window(window.app_handle(), window.label());
                 }
             }
         })
@@ -681,6 +743,12 @@ pub fn run() {
             open_desk,
             open_widget
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running the TickerTray");
+        .build(tauri::generate_context!())
+        .expect("error while building TickerTray")
+        .run(|_app, event| {
+            // a tray app keeps running with no window open; only Quit (an explicit exit code) ends it
+            if let tauri::RunEvent::ExitRequested { api, code: None, .. } = event {
+                api.prevent_exit();
+            }
+        });
 }

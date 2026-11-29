@@ -41,10 +41,13 @@
   widgetEl.addEventListener('mousemove', () => { if (!hovering) { hovering = true; crosshair(true); } });
   // The top bar and the time axis open only while the window has focus (a click on the widget), never on mere hover:
   // a widget on the desktop must not jump open whenever the mouse crosses it. Clicking elsewhere closes them.
+  // The window is already focused when the core creates it, so a focus event alone never arrives on the first click:
+  // pressing inside the widget opens the bars, and losing focus (page blur or the core's window event) closes them.
   const setActive = on => widgetEl.classList.toggle('active', on);
+  widgetEl.addEventListener('pointerdown', () => setActive(true));
   window.addEventListener('focus', () => setActive(true));
   window.addEventListener('blur', () => setActive(false));
-  window.__TAURI__.window.getCurrentWindow().onFocusChanged(e => setActive(!!e.payload)).catch(() => {});
+  A.listen('widget-focus', on => setActive(!!on));
   widgetEl.addEventListener('mouseleave', leave);
   A.listen('pointer-left', leave);
 

@@ -8,7 +8,7 @@
 
 ## Why people choose TickerTray
 
-- Lightweight: the installer is about 3 MB and the native core uses about 8 MB of memory (measured on Windows 11). The charts run in the web view the operating system already ships (WebView2, WebKit), so the app bundles no browser. Electron-based trackers ship their own Chromium and usually download 80 MB or more.
+- Lightweight: the installer is about 3 MB. Hidden in the tray, TickerTray uses about 4 MB of memory; with the widget open, about 120 MB including the web renderer (measured on Windows 11). A window exists only while it is shown. The charts run in the OS's native web renderer (WebView2 on Windows, WebKit on macOS and Linux), so the app bundles no browser. Electron-based trackers ship their own Chromium and usually download 80 MB or more.
 - Fast: charts open instantly from a local candle store, and the app downloads only the bars it does not have yet. Refreshes follow the candle size and pause outside trading hours, so it uses almost no network or CPU while you work.
 - Easy: install it and popular ETFs are already there. There is no account to create, no API key to enter and no broker to connect.
 - Simple: it does one job, showing your tickers and telling you when something moves. There is no trading, no ads, no upsell and no news feed.
@@ -46,7 +46,7 @@ These are on the roadmap and not in the current release.
 - Does it work on Windows, macOS and Linux? Yes: in the Windows system tray, the macOS menu bar and the Linux panel.
 - Are prices real time? Prices come from Yahoo Finance and can be delayed by a few minutes depending on the exchange.
 - Can I track MSCI World, FTSE All-World, S&P 500 or Nasdaq 100 ETFs? Yes, they are preset, and any other Yahoo Finance symbol can be added by name, ticker or ISIN.
-- Does it need much memory or CPU? No. The native core uses about 8 MB, and the app refreshes only as often as the candle size needs.
+- Does it need much memory or CPU? No. Hidden in the tray it uses about 4 MB, with the widget open about 120 MB, and it refreshes only as often as the candle size needs.
 - Where is my data stored? Only on your computer.
 
 ## Comparable to

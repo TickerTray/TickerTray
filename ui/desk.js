@@ -345,13 +345,14 @@
   });
   A.listen('alarm', async () => { await refreshAlarms(); for (const m of members) load(m, false); });
   A.listen('alarms-read', refreshAlarms);
-  A.listen('focus-chart', id => {
+  const focusChart = id => {
     const m = members.find(x => x.inst.id === id);
     if (!m) return;
     m.card.scrollIntoView({ behavior: 'smooth', block: 'center' });
     m.card.classList.add('flash'); setTimeout(() => m.card.classList.remove('flash'), 1200);
     A.invoke('mark_read', { id });
-  });
+  };
+  A.listen('focus-chart', focusChart);
   A.listen('open-settings', () => open(true));
   document.addEventListener('kit:themechange', () => {
     for (const m of members) {
@@ -372,4 +373,8 @@
   build();
   refreshAlarms();
   loadAll();
+  // the core creates this window on demand and passes what to show in the address (?focus=<id>, ?settings=1)
+  const intent = new URLSearchParams(location.search);
+  if (intent.get('settings')) open(true);
+  if (intent.get('focus')) requestAnimationFrame(() => focusChart(intent.get('focus')));
 })();
