@@ -154,7 +154,7 @@ impl Default for Settings {
             ntfy_url: String::new(),
             provider: "yahoo".into(),
             twelve_key: String::new(),
-            autostart: false,
+            autostart: true,
             widget_pinned: false,
             widget_visible: true,
             first_run: true,

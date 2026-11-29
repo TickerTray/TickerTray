@@ -132,3 +132,4 @@ main { margin-inline: var(--space); padding: 0 0 var(--space); }
 .pm-disc[open] > summary { margin-bottom: .3rem; }
 .pm-store li { min-height: 2.8rem; }
 .pm-ask { flex: 1 1 auto; min-width: 0; font-size: .8rem; color: var(--ink-2); }
+.pm-store .s-acts { display: flex; gap: .4rem; margin-left: auto; flex: none; }

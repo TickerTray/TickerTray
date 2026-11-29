@@ -267,6 +267,16 @@ fn reload_ticker(core: State<'_, Core>, id: String) -> Result<(), String> {
     Ok(())
 }
 
+/// Delete one ticker's stored candles now. A listed ticker downloads them again when its chart next needs them; a
+/// removed one stays empty.
+#[tauri::command]
+fn clear_ticker(core: State<'_, Core>, id: String) -> Result<(), String> {
+    core.store.delete_inst(&id).map_err(|e| e.to_string())?;
+    let prefix = format!("{id}|");
+    lock(&core.last_ok).retain(|k, _| !k.starts_with(&prefix));
+    Ok(())
+}
+
 /// Show the data folder (candle store, alarm log) in the system file manager.
 #[tauri::command]
 fn open_data_folder(core: State<'_, Core>) -> Result<(), String> {
@@ -839,6 +849,12 @@ pub fn run() {
             let first_run = s.first_run;
             s.first_run = false;
             let _ = settings::save(&config_dir, &s);
+            // "Start with the computer" is on by default (owner, 2026-11-29): register it with the system on the first
+            // start only, so a later choice in the system's own startup list is respected
+            if first_run && s.autostart {
+                use tauri_plugin_autostart::ManagerExt;
+                let _ = app.autolaunch().enable();
+            }
             app.manage(Core {
                 settings: Mutex::new(s.clone()),
                 store,
@@ -906,6 +922,7 @@ pub fn run() {
             remove_ticker,
             restore_ticker,
             reload_ticker,
+            clear_ticker,
             open_data_folder,
             test_ntfy,
             win_pin,

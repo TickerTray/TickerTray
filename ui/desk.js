@@ -421,8 +421,15 @@
     const offline = navigator.onLine === false;
     $('s-list').innerHTML = list.length ? list.map(t => `<li data-id="${A.esc(t.id)}"><span class="pm-text"><span class="pm-name">${A.esc(nameOf(t.id))}</span>
         <span class="pm-os">${t.bars.toLocaleString()} bars${t.bars ? ` · ${day(t.first)} to ${day(t.last)}` : ''}${listed.has(t.id) ? '' : ' · removed'}</span></span>
-        ${listed.has(t.id) ? `<button class="hb-action hb-action--secondary hb-action--small reload" type="button"${offline ? ' disabled title="Needs a connection"' : ' title="Download this ticker again"'}>Reload</button>` : ''}</li>`).join('')
+        <span class="s-acts">${listed.has(t.id) ? `<button class="hb-action hb-action--secondary hb-action--small reload" type="button"${offline ? ' disabled title="Needs a connection"' : ' title="Download this ticker again"'}>Reload</button>` : ''}
+        <button class="hb-action hb-action--secondary hb-action--small clear" type="button" title="${listed.has(t.id) ? 'Delete the stored bars; the chart downloads them again when needed' : 'Delete the stored bars'}">Clear</button></span></li>`).join('')
       : '<li><span class="pm-os">Nothing stored</span></li>';
+    $('s-list').querySelectorAll('.clear').forEach(b => b.onclick = async () => {
+      const id = b.closest('li').dataset.id;
+      b.disabled = true;
+      try { await A.invoke('clear_ticker', { id }); } catch (e) { console.warn('clear', e); b.title = 'Clear failed: ' + e; }
+      panelInfo();
+    });
     $('s-list').querySelectorAll('.reload').forEach(b => b.onclick = async () => {
       const id = b.closest('li').dataset.id;
       b.disabled = true;

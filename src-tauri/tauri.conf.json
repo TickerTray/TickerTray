@@ -48,7 +48,13 @@
   },
   "bundle": {
     "active": true,
-    "targets": ["nsis", "app", "dmg", "appimage", "deb"],
+    "targets": [
+      "nsis",
+      "app",
+      "dmg",
+      "appimage",
+      "deb"
+    ],
     "icon": [
       "icons/32x32.png",
       "icons/128x128.png",
@@ -57,8 +63,20 @@
       "icons/icon.ico"
     ],
     "shortDescription": "Live stock and ETF charts in your system tray",
-    "longDescription": "TickerTray keeps live candlestick charts of your ETFs, stocks and indices in the system tray: a small always-on-top widget, a synced multi-chart desk, indicators and buy-the-dip alarms. Free, open source, for Windows, macOS and Linux.",
+    "longDescription": "TickerTray is a simple, lightweight stock and ETF tracker in the system tray: a small desktop widget, a synced multi-chart desk, indicators and price alerts. Any symbol from any exchange. Free and open source, for Windows, macOS and Linux.",
     "copyright": "Tebjan Halm",
-    "category": "Finance"
+    "category": "Finance",
+    "windows": {
+      "webviewInstallMode": {
+        "type": "downloadBootstrapper",
+        "silent": true
+      },
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    },
+    "macOS": {
+      "minimumSystemVersion": "10.15"
+    }
   }
 }
