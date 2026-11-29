@@ -11,7 +11,7 @@
   // the shared time axis in the bottom card: a chart with an invisible series and no own crosshair label
   const axisOpts = () => ({
     ...A.chartOptions(true), handleScale: false, handleScroll: false,
-    timeScale: { visible: true, borderVisible: false, timeVisible: true, rightOffset: 3 },
+    timeScale: { ...A.chartOptions(true).timeScale, visible: true },
     crosshair: { vertLine: { visible: false, labelVisible: false }, horzLine: { visible: false, labelVisible: false } },
   });
   const axisEl = document.getElementById('w-axis'), pillEl = document.getElementById('w-pill');
@@ -22,9 +22,9 @@
     const x = t != null ? axis.timeScale().timeToCoordinate(t) : null;
     if (x == null) { pillEl.hidden = true; return; }
     const d = new Date(t * 1000), intraday = !['1D', '1W'].includes(candle);
-    pillEl.textContent = d.toLocaleString('de-DE', intraday
-      ? { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }
-      : { timeZone: 'Europe/Berlin', weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit' });
+    pillEl.textContent = d.toLocaleString(undefined, intraday
+      ? { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }
+      : { weekday: 'short', day: '2-digit', month: '2-digit', year: '2-digit' });
     pillEl.hidden = false;
     const half = pillEl.offsetWidth / 2, foot = pillEl.parentElement.clientWidth;
     pillEl.style.left = Math.max(half, Math.min(foot - half, axisEl.offsetLeft + x)) + 'px';
@@ -55,7 +55,7 @@
     const bars = m.out?.bars;
     if (!bars?.length) return;
     const r = m.chart.timeScale().getVisibleLogicalRange();
-    const firstVisible = bars[Math.max(0, Math.min(bars.length - 1, Math.ceil(r?.from ?? 0)))];
+    const firstVisible = A.firstBarFrom(m, r?.from);
     // no price in the widget (owner: prices say little here); only the change over the visible window, or up to the hovered bar
     const hovered = t && m.byTime?.get(t);
     const close = hovered ? hovered.close : bars.at(-1).c;
@@ -67,23 +67,33 @@
     const name = m.row.querySelector('.w-name');
     name.innerHTML = A.esc(m.inst.name)
       + (unread.has(m.inst.id) ? '<i class="flag" title="New alarm"></i>' : '')
-      + (m.out?.stale ? `<i class="stale-mark" title="Data from ${m.out.last_fetch ? new Date(m.out.last_fetch * 1000).toLocaleTimeString('de-DE') : 'before this start'}"></i>` : '');
+      + (m.out?.stale ? `<i class="stale-mark" title="Data from ${m.out.last_fetch ? new Date(m.out.last_fetch * 1000).toLocaleTimeString() : 'before this start'}"></i>` : '');
   }
 
-  // Every row sets its own view by time (the same window for all, so they line up); later data keeps the view (keepView).
+  // All rows and the axis hold one shared time grid (A.unionTimes), so the same moment sits at the same place in every
+  // row even when markets differ. Every row sets its own view by time (the same window for all); later data keeps the
+  // view (keepView). When a row brings new times, every row is redrawn on the larger grid.
+  let grid = null;
+  function paint(m) {
+    // the data swap itself is marked as ours (keepView), so its interim range never reaches the linked rows
+    A.keepView(m, () => A.setMain(m, m.out.bars, 'candles', grid));
+    if (!m.viewSet) { A.setView(m, A.windowFor(m.out.bars, A.W_SPAN[candle])); m.viewSet = true; }
+    showRow(m, null);
+  }
   function draw(m, out) {
     m.out = out;
     if (!out.bars.length) { marks(m); return; }
-    // the data swap itself is marked as ours (keepView), so its interim range never reaches the linked rows
-    A.keepView(m, () => A.setMain(m, out.bars, 'candles'));
-    if (!m.viewSet) { A.setView(m, A.windowFor(out.bars, A.W_SPAN[candle])); m.viewSet = true; }
-    if (m === members[0]) {
-      axisM.main.setData(out.bars.map(A.toLine));
-      axisM.times = m.times;
-      axisM.byTime = m.byTime;
-      if (m.view) axis.timeScale().setVisibleRange(m.view);   // the axis shows the first row's window
+    const next = A.unionTimes(members);
+    if (A.sameGrid(next, grid)) paint(m);
+    else {
+      grid = next;
+      for (const o of members) if (o.out?.bars.length) paint(o);
+      axisM.main.setData(grid.map(t => ({ time: t, value: 0 })));
+      axisM.times = grid;
+      axisM.byTime = new Map(grid.map(t => [t, { close: 0 }]));
     }
-    showRow(m, null);
+    const lead = members.find(o => o.view);
+    if (lead) axis.timeScale().setVisibleRange(lead.view);   // the axis shows the rows' window
     marks(m);
   }
 
@@ -140,7 +150,8 @@
 
   async function loadAll() {
     const g = ++gen;
-    for (const m of members) { m.times = []; m.viewSet = false; m.view = null; }
+    grid = null;
+    for (const m of members) { m.times = []; m.viewSet = false; m.view = null; m.out = null; }
     for (const m of members) await load(m, false, g);       // from the store first: instant
     await Promise.all(members.map(m => load(m, true, g)));  // then only what is missing
   }

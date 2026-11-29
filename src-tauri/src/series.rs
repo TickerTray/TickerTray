@@ -1,7 +1,7 @@
-//! Bars, stored resolutions, candle sizes with their range limits, aggregation and Xetra trading hours.
+//! Bars, stored resolutions, candle sizes with their range limits, aggregation and per-ticker trading hours.
 
 use chrono::{Datelike, NaiveDate, TimeZone, Timelike, Utc, Weekday};
-use chrono_tz::Europe::Berlin;
+use chrono_tz::{Europe::Berlin, Tz};
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq)]
@@ -45,15 +45,98 @@ impl Res {
             Res::D1 => None,
         }
     }
-    /// Bar start for a provider timestamp: intraday floored to the bar, daily to the Berlin session date at 09:00.
-    pub fn normalize(self, t: i64) -> i64 {
+    /// Bar start for a provider timestamp: intraday floored to the bar, daily to the session open of the market's date.
+    pub fn normalize(self, t: i64, m: &Market) -> i64 {
         match self {
-            Res::D1 => {
-                let d = Berlin.timestamp_opt(t, 0).single().map(|d| d.date_naive()).unwrap_or_default();
-                session_start(d)
-            }
+            Res::D1 => m.session_start(m.date(t)),
             _ => t - t.rem_euclid(self.secs()),
         }
+    }
+}
+
+/// Where and when a ticker trades: the exchange time zone, the regular session in local minutes, and whether it
+/// trades on weekends (crypto). Read from the provider when a ticker is added; `Market::default()` is Xetra, which
+/// is what tickers saved before this field existed are.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Market {
+    /// IANA time zone, for example "Europe/Berlin", "America/New_York", "UTC".
+    pub tz: String,
+    /// Regular session open and close in minutes after local midnight; 0 and 1440 for round the clock.
+    pub open: u16,
+    pub close: u16,
+    pub weekends: bool,
+}
+
+impl Default for Market {
+    fn default() -> Self {
+        Market { tz: "Europe/Berlin".into(), open: 9 * 60, close: 17 * 60 + 30, weekends: false }
+    }
+}
+
+impl Market {
+    pub fn round_the_clock(tz: &str, weekends: bool) -> Self {
+        Market { tz: tz.into(), open: 0, close: 1440, weekends }
+    }
+    fn zone(&self) -> Tz {
+        self.tz.parse().unwrap_or(Berlin)
+    }
+    fn local(&self, t: i64) -> chrono::DateTime<Tz> {
+        let z = self.zone();
+        z.timestamp_opt(t, 0).single().unwrap_or_else(|| z.timestamp_opt(0, 0).unwrap())
+    }
+    /// Local calendar date of a time.
+    pub fn date(&self, t: i64) -> NaiveDate {
+        self.local(t).date_naive()
+    }
+    fn at_minute(&self, day: NaiveDate, min: u16) -> Option<i64> {
+        let start = self.zone().with_ymd_and_hms(day.year(), day.month(), day.day(), 0, 0, 0).earliest()?.timestamp();
+        Some(start + min as i64 * 60)
+    }
+    /// Regular session of a day in UTC seconds; none on weekends unless the market trades then. Holidays are not
+    /// modelled: a holiday request returns no bars and its span is then covered.
+    pub fn session(&self, day: NaiveDate) -> Option<(i64, i64)> {
+        if !self.weekends && matches!(day.weekday(), Weekday::Sat | Weekday::Sun) {
+            return None;
+        }
+        Some((self.at_minute(day, self.open)?, self.at_minute(day, self.close)?))
+    }
+    pub fn session_start(&self, day: NaiveDate) -> i64 {
+        self.at_minute(day, self.open).unwrap_or(0)
+    }
+    /// True when any session overlaps (a, b).
+    pub fn trading_between(&self, a: i64, b: i64) -> bool {
+        if b <= a {
+            return false;
+        }
+        if b - a > 4 * 86_400 {
+            return true;
+        }
+        let mut d = self.date(a).pred_opt().unwrap_or(self.date(a));
+        let end = self.date(b);
+        loop {
+            if let Some((s, e)) = self.session(d) {
+                if s < b && e > a {
+                    return true;
+                }
+            }
+            match d.succ_opt() {
+                Some(n) if d < end => d = n,
+                _ => return false,
+            }
+        }
+    }
+    pub fn open_at(&self, t: i64) -> bool {
+        self.session(self.date(t)).is_some_and(|(s, e)| t >= s && t < e)
+    }
+    /// 4H blocks counted from the session open (09:00, 13:00, 17:00 on Xetra; 00:00, 04:00 ... round the clock).
+    fn key_4h(&self, t: i64) -> i64 {
+        let d = self.local(t);
+        let mins = d.hour() as i64 * 60 + d.minute() as i64 - self.open as i64;
+        d.date_naive().num_days_from_ce() as i64 * 10 + mins.div_euclid(240)
+    }
+    fn key_week(&self, t: i64) -> i64 {
+        let w = self.local(t).iso_week();
+        w.year() as i64 * 100 + w.week() as i64
     }
 }
 
@@ -118,29 +201,16 @@ fn berlin(t: i64) -> chrono::DateTime<chrono_tz::Tz> {
     Berlin.timestamp_opt(t, 0).single().unwrap_or_else(|| Berlin.timestamp_opt(0, 0).unwrap())
 }
 
-/// 4H blocks of the Xetra day in Berlin time: 09:00, 13:00, 17:00.
-fn key_4h(t: i64) -> i64 {
-    let d = berlin(t);
-    let mins = d.hour() as i64 * 60 + d.minute() as i64 - 9 * 60;
-    d.date_naive().num_days_from_ce() as i64 * 10 + mins.div_euclid(240)
-}
-
-fn key_week(t: i64) -> i64 {
-    let w = berlin(t).iso_week();
-    w.year() as i64 * 100 + w.week() as i64
-}
-
-/// Bars of a candle size from bars of its base resolution (sorted by time).
-pub fn aggregate(bars: &[Bar], candle: Candle) -> Vec<Bar> {
-    let key: fn(i64) -> i64 = match candle {
-        Candle::H4 => key_4h,
-        Candle::W1 => key_week,
-        _ => return bars.to_vec(),
-    };
+/// Bars of a candle size from bars of its base resolution (sorted by time), grouped in the market's local time.
+pub fn aggregate(bars: &[Bar], candle: Candle, m: &Market) -> Vec<Bar> {
+    let week = matches!(candle, Candle::W1);
+    if !matches!(candle, Candle::H4 | Candle::W1) {
+        return bars.to_vec();
+    }
     let mut out: Vec<Bar> = Vec::new();
     let mut last_key = i64::MIN;
     for b in bars {
-        let k = key(b.t);
+        let k = if week { m.key_week(b.t) } else { m.key_4h(b.t) };
         match out.last_mut() {
             Some(cur) if k == last_key => {
                 cur.h = cur.h.max(b.h);
@@ -157,49 +227,13 @@ pub fn aggregate(bars: &[Bar], candle: Candle) -> Vec<Bar> {
     out
 }
 
-/// Xetra session of a day in UTC seconds (09:00 to 17:30 Berlin), weekdays only. Holidays are not modelled:
-/// a holiday request returns no bars and its span is then covered.
-pub fn session(day: NaiveDate) -> Option<(i64, i64)> {
-    if matches!(day.weekday(), Weekday::Sat | Weekday::Sun) {
-        return None;
-    }
-    let at = |h, m| Berlin.with_ymd_and_hms(day.year(), day.month(), day.day(), h, m, 0).single().map(|d| d.timestamp());
-    Some((at(9, 0)?, at(17, 30)?))
-}
-
+/// Xetra session start of a day (09:00 Berlin): the app's own daily rhythm (alert pause, request counting).
 pub fn session_start(day: NaiveDate) -> i64 {
-    Berlin.with_ymd_and_hms(day.year(), day.month(), day.day(), 9, 0, 0).single().map(|d| d.timestamp()).unwrap_or(0)
-}
-
-/// True when any Xetra session overlaps (a, b).
-pub fn trading_between(a: i64, b: i64) -> bool {
-    if b <= a {
-        return false;
-    }
-    if b - a > 4 * 86_400 {
-        return true;
-    }
-    let mut d = berlin(a).date_naive();
-    let end = berlin(b).date_naive();
-    loop {
-        if let Some((s, e)) = session(d) {
-            if s < b && e > a {
-                return true;
-            }
-        }
-        match d.succ_opt() {
-            Some(n) if d < end => d = n,
-            _ => return false,
-        }
-    }
+    Market::default().session_start(day)
 }
 
 pub fn now() -> i64 {
     Utc::now().timestamp()
-}
-
-pub fn market_open(t: i64) -> bool {
-    session(berlin(t).date_naive()).is_some_and(|(s, e)| t >= s && t < e)
 }
 
 pub fn berlin_date(t: i64) -> NaiveDate {
@@ -219,7 +253,7 @@ mod tests {
         let d = NaiveDate::from_ymd_opt(2026, 11, 27).unwrap();
         let s = session_start(d);
         let bars: Vec<Bar> = (0..9).map(|i| bar(s + i * 3600, i as f64)).collect();   // 09:00 .. 17:00
-        let out = aggregate(&bars, Candle::H4);
+        let out = aggregate(&bars, Candle::H4, &Market::default());
         assert_eq!(out.len(), 3);
         assert_eq!(out[0].t, s);
         assert_eq!(out[1].t, s + 4 * 3600);
@@ -232,24 +266,59 @@ mod tests {
     fn weeks_start_on_monday() {
         let mon = NaiveDate::from_ymd_opt(2026, 11, 23).unwrap();
         let bars: Vec<Bar> = (0..10).map(|i| bar(session_start(mon) + i * 86_400, i as f64)).collect();
-        let out = aggregate(&bars, Candle::W1);
+        let out = aggregate(&bars, Candle::W1, &Market::default());
         assert_eq!(out.len(), 2);
         assert_eq!(out[0].c, 6.0); // Sunday 29.11 still belongs to the first ISO week
     }
 
     #[test]
     fn weekend_has_no_trading() {
+        let x = Market::default();
         let sat = session_start(NaiveDate::from_ymd_opt(2026, 11, 28).unwrap());
-        assert!(!trading_between(sat, sat + 86_400));
+        assert!(!x.trading_between(sat, sat + 86_400));
         let fri = session_start(NaiveDate::from_ymd_opt(2026, 11, 27).unwrap());
-        assert!(trading_between(fri, fri + 3600));
-        assert!(!trading_between(fri + 9 * 3600, fri + 20 * 3600)); // 18:00 Friday to Saturday 05:00
+        assert!(x.trading_between(fri, fri + 3600));
+        assert!(!x.trading_between(fri + 9 * 3600, fri + 20 * 3600)); // 18:00 Friday to Saturday 05:00
     }
 
     #[test]
     fn daily_bars_normalize_to_session_start() {
+        let x = Market::default();
         let fri = session_start(NaiveDate::from_ymd_opt(2026, 11, 27).unwrap());
-        assert_eq!(Res::D1.normalize(fri + 5 * 3600 + 17), fri);
-        assert_eq!(Res::M15.normalize(fri + 1000), fri + 900);
+        assert_eq!(Res::D1.normalize(fri + 5 * 3600 + 17, &x), fri);
+        assert_eq!(Res::M15.normalize(fri + 1000, &x), fri + 900);
+    }
+
+    fn nyse() -> Market {
+        Market { tz: "America/New_York".into(), open: 9 * 60 + 30, close: 16 * 60, weekends: false }
+    }
+
+    #[test]
+    fn new_york_afternoon_is_trading_time() {
+        // Friday 2026-11-27, 19:00 to 20:00 UTC is 14:00 to 15:00 in New York: Xetra is closed, NYSE is open
+        let fri_19 = Utc.with_ymd_and_hms(2026, 11, 27, 19, 0, 0).unwrap().timestamp();
+        assert!(!Market::default().trading_between(fri_19, fri_19 + 3600));
+        assert!(nyse().trading_between(fri_19, fri_19 + 3600));
+        assert!(nyse().open_at(fri_19));
+        // the US daily bar starts at the New York open (14:30 UTC in winter)
+        let open = Utc.with_ymd_and_hms(2026, 11, 27, 14, 30, 0).unwrap().timestamp();
+        assert_eq!(Res::D1.normalize(fri_19, &nyse()), open);
+    }
+
+    #[test]
+    fn crypto_trades_on_weekends_round_the_clock() {
+        let c = Market::round_the_clock("UTC", true);
+        let sat_3 = Utc.with_ymd_and_hms(2026, 11, 28, 3, 0, 0).unwrap().timestamp();
+        assert!(c.trading_between(sat_3, sat_3 + 900));
+        assert!(c.open_at(sat_3));
+        // 4H blocks start at midnight: 00:00, 04:00, ...
+        let bars: Vec<Bar> = (0..8).map(|i| bar(sat_3 - 3 * 3600 + i * 3600, i as f64)).collect();
+        assert_eq!(aggregate(&bars, Candle::H4, &c).len(), 2);
+    }
+
+    #[test]
+    fn market_without_a_saved_entry_is_xetra() {
+        let m: Market = Default::default();
+        assert_eq!((m.tz.as_str(), m.open, m.close, m.weekends), ("Europe/Berlin", 540, 1050, false));
     }
 }

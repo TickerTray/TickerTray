@@ -12,9 +12,22 @@
   const RANGES = { '1D': [1, '15m'], '1W': [7, '1H'], '1M': [31, '1H'], '3M': [92, '4H'], '1Y': [365, '1D'], '5Y': [1830, '1W'] };
   const BASE = { '15m': '15m', '1H': '1h', '4H': '1h', '1D': '1d', '1W': '1d' };
 
-  const eur = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const num = v => v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
-  const pct = v => (v >= 0 ? '+' : '') + v.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
+  const eur = new Intl.NumberFormat(undefined, { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  // Price in the ticker's own currency (the core reads it from the provider). Two decimals, more for prices below 1
+  // (small coins, forex pairs); a plain number while the currency is not known yet.
+  const fmtCache = new Map();
+  const money = (v, currency) => {
+    const digits = Math.abs(v) >= 1 ? 2 : Math.abs(v) >= 0.01 ? 4 : 8;
+    const key = (currency || '') + digits;
+    if (!fmtCache.has(key)) {
+      let f;
+      try { f = currency ? new Intl.NumberFormat(undefined, { style: 'currency', currency, minimumFractionDigits: 2, maximumFractionDigits: digits }) : null; } catch { f = null; }
+      fmtCache.set(key, f || new Intl.NumberFormat(undefined, { minimumFractionDigits: 2, maximumFractionDigits: digits }));
+    }
+    return fmtCache.get(key).format(v);
+  };
+  const num = v => v.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const pct = v => (v >= 0 ? '+' : '') + v.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
   // Theme tokens can resolve to color(srgb ...) (color-mix in dark mode), which Lightweight Charts cannot parse: it then throws
@@ -34,6 +47,15 @@
     return `rgba(${n.join(', ')}, ${a})`;
   }
 
+  // Tick labels in local time: year, month name, day of month, or hour and minute (the library's TickMarkType 0 to 4).
+  function localTick(t, type) {
+    const d = new Date(t * 1000);
+    if (type === 0) return String(d.getFullYear());
+    if (type === 1) return d.toLocaleString(undefined, { month: 'short' });
+    if (type === 2) return String(d.getDate());
+    return d.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  }
+
   function chartOptions(mini) {
     return {
       autoSize: true,
@@ -42,12 +64,13 @@
       grid: { vertLines: { color: mini ? 'transparent' : col('--line') }, horzLines: { color: mini ? 'transparent' : col('--line') } },
       // fixed axis width: label length changes while zooming must not shift the plot sideways, and stacked charts stay aligned
       rightPriceScale: { visible: !mini, borderVisible: false, minimumWidth: 76 },
-      timeScale: { visible: !mini, borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 3 },
+      // axis labels in the machine's time zone and language (the library itself labels in UTC)
+      timeScale: { visible: !mini, borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 3, tickMarkFormatter: localTick },
       crosshair: { mode: LWC.CrosshairMode.Normal, vertLine: { color: col('--line-strong'), labelBackgroundColor: col('--control-on') },
         horzLine: { visible: !mini, color: col('--line-strong'), labelBackgroundColor: col('--control-on') } },
       handleScale: true, handleScroll: true,   // full interaction: wheel zoom, drag pan, axis drag scale
-      localization: { locale: 'de-DE', priceFormatter: p => num(p),
-        timeFormatter: t => new Date(t * 1000).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) },
+      localization: { locale: navigator.language, priceFormatter: p => num(p),
+        timeFormatter: t => new Date(t * 1000).toLocaleString(undefined, { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) },
     };
   }
 
@@ -117,8 +140,29 @@
   const toCandle = b => ({ time: b.t, open: b.o, high: b.h, low: b.l, close: b.c });
   const toLine = b => ({ time: b.t, value: b.c });
 
-  /** (Re)create the main series in the chosen chart type and fill it. */
-  function setMain(m, bars, type) {
+  // One time grid for linked charts. Lightweight Charts places bars by index, not by clock time, so charts of different
+  // markets (crypto trades nights and weekends, New York trades when Xetra is closed) only line up when they all hold
+  // the same time points: the union of every linked chart's bar times. A chart shows empty space where its market was
+  // closed. `grid` is that sorted list; `sameGrid` is a cheap equality check (length, ends and sum).
+  function unionTimes(list) {
+    const s = new Set();
+    for (const m of list) for (const b of m.out?.bars ?? []) s.add(b.t);
+    return [...s].sort((a, b) => a - b);
+  }
+  const gridKey = g => g ? `${g.length}|${g[0]}|${g.at(-1)}|${g.reduce((a, t) => a + t, 0)}` : '';
+  const sameGrid = (a, b) => gridKey(a) === gridKey(b);
+  /** First real bar at or after the grid point at a logical index (for "change over the visible window"). */
+  function firstBarFrom(m, logical) {
+    const bars = m.out?.bars, times = m.times;
+    if (!bars?.length || !times?.length) return bars?.[0];
+    const t = times[Math.max(0, Math.min(times.length - 1, Math.ceil(logical ?? 0)))];
+    let lo = 0, hi = bars.length - 1;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (bars[mid].t < t) lo = mid + 1; else hi = mid; }
+    return bars[lo];
+  }
+
+  /** (Re)create the main series in the chosen chart type and fill it; with a grid, closed times become empty space. */
+  function setMain(m, bars, type, grid) {
     if (m.main && m.mainType !== type) { m.chart.removeSeries(m.main); m.main = null; m.markers = null; }
     if (!m.main) {
       const c = col('--accent');
@@ -129,8 +173,20 @@
     }
     // lookups first: setData can fire crosshair events that already read them
     m.byTime = new Map(bars.map(b => [b.t, { close: b.c, open: b.o, high: b.h, low: b.l }]));
-    m.times = bars.map(b => b.t);
-    m.main.setData(bars.map(type === 'candles' ? toCandle : toLine));
+    const mk = type === 'candles' ? toCandle : toLine;
+    if (!grid?.length) {
+      m.times = bars.map(b => b.t);
+      m.main.setData(bars.map(mk));
+      return;
+    }
+    m.times = grid;
+    const data = new Array(grid.length);
+    let j = 0;
+    for (let i = 0; i < grid.length; i++) {
+      while (j < bars.length && bars[j].t < grid[i]) j++;
+      data[i] = j < bars.length && bars[j].t === grid[i] ? mk(bars[j]) : { time: grid[i] };   // whitespace: market closed
+    }
+    m.main.setData(data);
   }
 
   // Each chart keeps its intended view as a time window in m.view. The chart applies a new range only on its next frame,
@@ -188,5 +244,5 @@
     plus: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>',
   };
 
-  window.App = { invoke, listen, LWC, CANDLES, CAP, W_SPAN, RANGES, BASE, eur, num, pct, esc, col, alpha, chartOptions, makeBus, setMain, track, setView, keepView, seg, press, windowFor, toLine, ICON };
+  window.App = { invoke, listen, LWC, CANDLES, CAP, W_SPAN, RANGES, BASE, eur, money, num, pct, esc, col, alpha, chartOptions, makeBus, unionTimes, sameGrid, firstBarFrom, setMain, track, setView, keepView, seg, press, windowFor, toLine, ICON };
 })();

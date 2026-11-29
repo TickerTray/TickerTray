@@ -16,13 +16,13 @@
     const out = m.out;
     if (!out?.bars.length) return;
     const last = out.bars.at(-1).c;
-    m.card.querySelector('.c-px').textContent = A.eur.format(last);
+    m.card.querySelector('.c-px').textContent = A.money(last, out.currency);
     const el = m.card.querySelector('.c-ch');
     if (out.prev_close) { const ch = (last / out.prev_close - 1) * 100; el.textContent = A.pct(ch); el.className = 'c-ch ' + (ch >= 0 ? 'up' : 'down'); el.title = 'Change since the previous close'; }
     const b = t && m.byTime?.get(t);
     const id = m.card.querySelector('.c-id');
     if (b) id.textContent = `O ${A.num(b.open)}  H ${A.num(b.high)}  L ${A.num(b.low)}  C ${A.num(b.close)}`;
-    else id.textContent = m.inst.yahoo.split('.')[0] + (out.stale ? '  ·  data from ' + (out.last_fetch ? new Date(out.last_fetch * 1000).toLocaleTimeString('de-DE') : 'before this start') : '');
+    else id.textContent = m.inst.yahoo.split('.')[0] + (out.stale ? '  ·  data from ' + (out.last_fetch ? new Date(out.last_fetch * 1000).toLocaleTimeString() : 'before this start') : '');
   }
 
   function bell(m) {
@@ -68,16 +68,31 @@
     }
   }
 
+  // Linked charts hold one shared time grid (A.unionTimes), so the same moment sits at the same place in every linked
+  // chart even when markets differ; an unlinked chart keeps its own bars. Later data (a fill with older history, a
+  // refresh) keeps the visible time window (keepView); a new candle or range sets it.
+  let shared = null;
+  function paint(m) {
+    A.keepView(m, () => {
+      A.setMain(m, m.out.bars, settings.chart_type, m.linked ? shared : null);
+      indicators(m, m.out);
+    });
+  }
+  /** Recompute the shared grid; repaint every linked chart (except `skip`) when it changed. */
+  function regrid(skip) {
+    const next = A.unionTimes(members.filter(o => o.linked));
+    if (A.sameGrid(next, shared)) return;
+    shared = next;
+    for (const o of members) if (o !== skip && o.linked && o.out?.bars.length) paint(o);
+  }
+
   function draw(m, out) {
     m.out = out;
     const bars = out.bars;
     if (!bars.length) { showCard(m, null); return; }
     const fresh = !m.viewSet;
-    // later data (a fill with older history, a refresh) keeps the visible time window; a new candle or range sets it
-    A.keepView(m, () => {
-      A.setMain(m, bars, settings.chart_type);
-      indicators(m, out);
-    });
+    if (m.linked) regrid(m);
+    paint(m);
     // alarm markers on the bar that contains the alarm's day
     const markers = out.alarms.map(a => {
       let i = bars.length - 1;
@@ -147,7 +162,8 @@
 
   async function loadAll() {
     const g = ++gen;
-    for (const m of members) { m.viewSet = false; m.times = []; m.view = null; }   // old candle's bars must not lead the new view
+    shared = null;
+    for (const m of members) { m.viewSet = false; m.times = []; m.view = null; m.out = null; }   // old candle's bars must not lead the new view
     for (const m of members) await load(m, false, g);       // from the store: instant
     await Promise.all(members.map(m => load(m, true, g)));  // then only the missing bars
   }
@@ -176,6 +192,10 @@
     const b = m.card.querySelector('.link');
     b.setAttribute('aria-pressed', String(on));
     b.title = on ? 'Linked: moves with the group' : 'Unlinked: moves alone; click to snap back';
+    // joining or leaving the group changes the shared grid: repaint this chart on its new time points
+    shared = null;
+    regrid(m);
+    if (m.out?.bars.length) paint(m);
     if (on) bus.snap(m);
   }
   const linkAll = document.getElementById('d-linkall');
@@ -235,7 +255,7 @@
   const listEl = document.getElementById('p-list');
   function renderList() {
     listEl.innerHTML = settings.instruments.map((e, i) => `<li draggable="true" data-i="${i}"><span class="pm-text"><span class="pm-name">${A.esc(e.full)}</span><span class="pm-os">${A.esc(e.yahoo)}${e.isin ? ' · ' + e.isin : ''}</span></span>
-      <input class="hb-field pm-level" type="text" inputmode="decimal" aria-label="Price alarm for ${A.esc(e.name)}" placeholder="Alarm €" value="${settings.alarms.levels[e.id] != null ? A.num(settings.alarms.levels[e.id]) : ''}">
+      <input class="hb-field pm-level" type="text" inputmode="decimal" aria-label="Price alarm for ${A.esc(e.name)}" placeholder="${e.currency ? 'Alert, ' + A.esc(e.currency) : 'Alert price'}" value="${settings.alarms.levels[e.id] != null ? A.num(settings.alarms.levels[e.id]) : ''}">
       <button class="hb-action hb-action--secondary hb-action--small hb-action--icon" type="button" aria-label="Remove ${A.esc(e.full)}">${A.ICON.x}</button></li>`).join('');
     listEl.querySelectorAll('li').forEach(li => {
       const i = +li.dataset.i, inst = settings.instruments[i];
@@ -320,10 +340,10 @@
 
   async function panelInfo() {
     const [info, log] = await Promise.all([A.invoke('store_info'), A.invoke('alarm_log')]);
-    const mb = (info.bytes / 1048576).toLocaleString('de-DE', { maximumFractionDigits: 1 });
-    $('s-info').textContent = `${mb} MB on disk · ${info.bars.toLocaleString('de-DE')} bars · ${settings.instruments.length} ETFs. Charts open from here; only missing bars are downloaded.`;
+    const mb = (info.bytes / 1048576).toLocaleString(undefined, { maximumFractionDigits: 1 });
+    $('s-info').textContent = `${mb} MB on disk · ${info.bars.toLocaleString()} bars · ${settings.instruments.length} ETFs. Charts open from here; only missing bars are downloaded.`;
     $('d-calls').textContent = `Today: ${info.calls.yahoo || 0} Yahoo calls, ${info.calls.twelvedata || 0} Twelve Data of 800.`;
-    $('p-log').innerHTML = log.length ? log.slice(0, 10).map(e => `<li><span class="pm-text"><span class="pm-name">${A.esc(e.text)}</span><span class="pm-os">${new Date(e.at * 1000).toLocaleString('de-DE')}</span></span></li>`).join('') : '<li><span class="pm-os">None yet</span></li>';
+    $('p-log').innerHTML = log.length ? log.slice(0, 10).map(e => `<li><span class="pm-text"><span class="pm-name">${A.esc(e.text)}</span><span class="pm-os">${new Date(e.at * 1000).toLocaleString()}</span></span></li>`).join('') : '<li><span class="pm-os">None yet</span></li>';
   }
 
   async function refreshAlarms() {

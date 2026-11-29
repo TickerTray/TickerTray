@@ -11,7 +11,7 @@ mod store;
 
 use alarms::{AlarmEvent, AlarmState};
 use serde::Serialize;
-use series::{aggregate, market_open, now, trading_between, Bar, Candle, Res};
+use series::{aggregate, now, Bar, Candle, Market, Res};
 use settings::{Instrument, Settings};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -59,6 +59,35 @@ impl Core {
         lock(&self.settings).instruments.iter().find(|i| i.id == id).cloned()
     }
 
+    /// Trading hours of a ticker. A ticker without them (added by search, or saved before 0.2) gets them from the
+    /// provider once, and they are saved with it. If the provider cannot be reached the ticker counts as always
+    /// open, so no gap is wrongly marked as closed (that would lose its bars for good); the cost is a few requests.
+    async fn market_of(&self, inst: &Instrument) -> Market {
+        if let Some(m) = &inst.market {
+            return m.clone();
+        }
+        match providers::market(&self.http, &inst.yahoo).await {
+            Ok((currency, m)) => {
+                self.remember_market(&inst.id, currency, m.clone());
+                m
+            }
+            Err(_) => Market::round_the_clock("UTC", true),
+        }
+    }
+
+    fn remember_market(&self, id: &str, currency: String, m: Market) {
+        let s = {
+            let mut s = lock(&self.settings);
+            let Some(i) = s.instruments.iter_mut().find(|i| i.id == id) else { return };
+            i.market = Some(m);
+            if !currency.is_empty() {
+                i.currency = Some(currency);
+            }
+            s.clone()
+        };
+        let _ = settings::save(&self.config_dir, &s);
+    }
+
     fn key_lock(&self, key: &str) -> Arc<tokio::sync::Mutex<()>> {
         lock(&self.locks).entry(key.to_string()).or_default().clone()
     }
@@ -87,7 +116,7 @@ impl Core {
     }
 
     /// Make sure the store covers [from, now] for one instrument and resolution, downloading only what is missing.
-    /// Gaps without a Xetra session are marked covered without a request. A gap at the tail shorter than
+    /// Gaps without a session of the ticker's market are marked covered without a request. A gap at the tail shorter than
     /// `min_tail` seconds is left to the scheduler. Returns true when new bars arrived.
     async fn ensure(&self, inst: &Instrument, res: Res, from: i64, min_tail: i64) -> anyhow::Result<bool> {
         let now = now();
@@ -97,10 +126,14 @@ impl Core {
             return Ok(false);
         }
         let guard = self.key_lock(&format!("{}|{}", inst.id, res.key()));
+        let market = self.market_of(inst).await;
+        // the fetch normalises daily bars to this market's session, so it must see the resolved hours
+        let resolved = Instrument { market: Some(market.clone()), ..inst.clone() };
+        let inst = &resolved;
         let _g = guard.lock().await;
         let mut need = Vec::new();
         for (ga, gb) in self.store.missing(&inst.id, res, a, now) {
-            if !trading_between(ga, gb) {
+            if !market.trading_between(ga, gb) {
                 self.store.add_coverage(&inst.id, res, ga, gb)?;
             } else if !(gb >= now && gb - ga < min_tail) {
                 need.push((ga, gb));
@@ -145,6 +178,8 @@ struct SeriesOut {
     bb_lo: Vec<Option<f64>>,
     rsi: Vec<Option<f64>>,
     prev_close: Option<f64>,
+    /// ISO currency of the prices ("EUR", "USD"); empty while unknown
+    currency: String,
     last_fetch: Option<i64>,
     stale: bool,
     alarms: Vec<AlarmEvent>,
@@ -158,9 +193,20 @@ fn get_settings(core: State<'_, Core>) -> Settings {
 }
 
 #[tauri::command]
-fn save_settings(app: AppHandle, core: State<'_, Core>, settings: Settings) -> Result<(), String> {
+fn save_settings(app: AppHandle, core: State<'_, Core>, mut settings: Settings) -> Result<(), String> {
     use tauri_plugin_autostart::ManagerExt;
     let old = core.settings();
+    // the page's copy of a ticker may predate the core's market lookup: keep what the core already knows
+    for i in settings.instruments.iter_mut() {
+        if let Some(known) = old.instruments.iter().find(|o| o.id == i.id) {
+            if i.market.is_none() {
+                i.market = known.market.clone();
+            }
+            if i.currency.is_none() {
+                i.currency = known.currency.clone();
+            }
+        }
+    }
     if old.autostart != settings.autostart {
         let al = app.autolaunch();
         let r = if settings.autostart { al.enable() } else { al.disable() };
@@ -195,13 +241,15 @@ fn get_series(core: State<'_, Core>, id: String, candle: String, window: Option<
     }
     let now = now();
     let raw = core.store.bars(&id, c.base(), Core::window_from(c, now), now + DAY);
-    let bars = aggregate(&raw, c);
+    let inst = core.instrument(&id);
+    let market = inst.as_ref().map(|i| i.market()).unwrap_or_default();
+    let bars = aggregate(&raw, c, &market);
     let closes: Vec<f64> = bars.iter().map(|b| b.c).collect();
     let (bb_up, bb_lo) = indicators::bollinger(&closes, 20, 2.0);
     let daily = core.store.bars(&id, Res::D1, now - 20 * DAY, now + DAY);
     let prev_close = daily.len().checked_sub(2).map(|i| daily[i].c);
     let last_fetch = lock(&core.last_ok).get(&format!("{}|{}", id, c.base().key())).copied();
-    let stale = market_open(now) && last_fetch.map_or(true, |t| now - t > 2 * core.refresh_secs(c));
+    let stale = market.open_at(now) && last_fetch.map_or(true, |t| now - t > 2 * core.refresh_secs(c));
     let alarms = lock(&core.alarms).log.iter().filter(|e| e.id == id).cloned().collect();
     Ok(SeriesOut {
         id,
@@ -213,6 +261,7 @@ fn get_series(core: State<'_, Core>, id: String, candle: String, window: Option<
         bb_lo,
         bars,
         prev_close,
+        currency: inst.and_then(|i| i.currency).unwrap_or_default(),
         last_fetch,
         stale,
         alarms,

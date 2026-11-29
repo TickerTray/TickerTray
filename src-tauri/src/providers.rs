@@ -1,7 +1,7 @@
 //! Price providers behind one trait. v1: Yahoo chart and search endpoints (no key), Twelve Data (free key) as fallback.
 //! A new provider is one struct implementing `Provider`, added in `chain()`.
 
-use crate::series::{Bar, Res};
+use crate::series::{Bar, Market, Res};
 use crate::settings::Instrument;
 use serde::Serialize;
 use serde_json::Value;
@@ -36,9 +36,9 @@ fn num(v: &Value) -> Option<f64> {
 }
 
 /// Sort, normalize to bar starts and merge duplicates (Yahoo's live bar can carry the current time).
-fn tidy(res: Res, mut bars: Vec<Bar>) -> Vec<Bar> {
+fn tidy(res: Res, m: &Market, mut bars: Vec<Bar>) -> Vec<Bar> {
     for b in &mut bars {
-        b.t = res.normalize(b.t);
+        b.t = res.normalize(b.t, m);
     }
     bars.sort_by_key(|b| b.t);
     let mut out: Vec<Bar> = Vec::with_capacity(bars.len());
@@ -94,9 +94,44 @@ impl Provider for Yahoo {
                 };
                 bars.push(Bar { t, o, h, l, c, v: v.get(i).and_then(num).unwrap_or(0.0) });
             }
-            Ok(tidy(res, bars))
+            Ok(tidy(res, &inst.market(), bars))
         })
     }
+}
+
+/// Currency and trading hours of a symbol, from Yahoo's chart metadata (`currency`, `exchangeTimezoneName`,
+/// `instrumentType`, and the regular sessions of the last five days in `tradingPeriods`). The longest of those
+/// sessions counts, so a shortened day (the Friday after Thanksgiving closes at 13:00) never cuts the hours.
+/// Sessions of 20 hours or more (forex, futures) count as round the clock on weekdays; crypto trades every day.
+pub async fn market(http: &reqwest::Client, symbol: &str) -> anyhow::Result<(String, Market)> {
+    let url = format!("https://query1.finance.yahoo.com/v8/finance/chart/{symbol}?interval=1h&range=5d");
+    let resp = http.get(&url).send().await?;
+    let status = resp.status();
+    let body: Value = resp.json().await?;
+    if !status.is_success() {
+        anyhow::bail!("yahoo {status}: {}", body["chart"]["error"]["description"].as_str().unwrap_or(""));
+    }
+    let m = &body["chart"]["result"][0]["meta"];
+    let currency = m["currency"].as_str().unwrap_or("").to_string();
+    let tz = m["exchangeTimezoneName"].as_str().unwrap_or("UTC").to_string();
+    let span = |r: &Value| (r["start"].as_i64().unwrap_or(0), r["end"].as_i64().unwrap_or(0), r["gmtoffset"].as_i64().unwrap_or(0));
+    let longest = m["tradingPeriods"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .flat_map(|day| day.as_array().cloned().unwrap_or_default())
+        .map(|r| span(&r))
+        .max_by_key(|(s, e, _)| e - s);
+    let (start, end, off) = longest.unwrap_or_else(|| span(&m["currentTradingPeriod"]["regular"]));
+    let market = match m["instrumentType"].as_str() {
+        Some("CRYPTOCURRENCY") => Market::round_the_clock(&tz, true),
+        _ if end - start >= 20 * 3600 || end <= start => Market::round_the_clock(&tz, false),
+        _ => {
+            let minute = |t: i64| ((t + off).rem_euclid(86_400) / 60) as u16;
+            Market { tz, open: minute(start), close: minute(end).max(minute(start) + 1), weekends: false }
+        }
+    };
+    Ok((currency, market))
 }
 
 pub async fn search(http: &reqwest::Client, q: &str) -> anyhow::Result<Vec<Hit>> {
@@ -107,7 +142,9 @@ pub async fn search(http: &reqwest::Client, q: &str) -> anyhow::Result<Vec<Hit>>
         .cloned()
         .unwrap_or_default()
         .iter()
-        .filter(|x| matches!(x["quoteType"].as_str(), Some("ETF") | Some("EQUITY") | Some("MUTUALFUND") | Some("INDEX")))
+        // every kind of symbol Yahoo knows (stocks, ETFs, funds, indices, crypto, currencies, futures); news and
+        // other non-quote entries carry no quoteType
+        .filter(|x| x["quoteType"].as_str().is_some_and(|k| !k.is_empty()))
         .map(|x| Hit {
             symbol: x["symbol"].as_str().unwrap_or_default().to_string(),
             name: x["longname"].as_str().or(x["shortname"].as_str()).unwrap_or_default().to_string(),
@@ -138,11 +175,12 @@ impl Provider for TwelveData {
                 Res::D1 => "1day",
             };
             let fmt = |t: i64| chrono::DateTime::from_timestamp(t.max(0), 0).map(|d| d.format("%Y-%m-%d %H:%M:%S").to_string()).unwrap_or_default();
+            // Xetra listings need the exchange; other symbols (US stocks, crypto pairs) are looked up as they are
+            let (symbol, exchange) = if inst.yahoo.ends_with(".DE") { (inst.ticker(), "XETR") } else { (inst.yahoo.as_str(), "") };
             let resp = http
                 .get("https://api.twelvedata.com/time_series")
+                .query(&[("symbol", symbol), ("exchange", exchange)][..if exchange.is_empty() { 1 } else { 2 }])
                 .query(&[
-                    ("symbol", inst.ticker()),
-                    ("exchange", "XETR"),
                     ("interval", interval),
                     ("start_date", &fmt(from)),
                     ("end_date", &fmt(to)),
@@ -169,7 +207,7 @@ impl Provider for TwelveData {
                 };
                 bars.push(Bar { t, o, h, l, c, v: parse(&x["volume"]).unwrap_or(0.0) });
             }
-            Ok(tidy(res, bars))
+            Ok(tidy(res, &inst.market(), bars))
         })
     }
 }

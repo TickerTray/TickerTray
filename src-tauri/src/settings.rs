@@ -1,5 +1,6 @@
 //! Settings: one JSON file in the app config folder, every field with a default (same pattern as the machine tracker).
 
+use crate::series::Market;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -14,14 +15,32 @@ pub struct Instrument {
     pub full: String,
     /// Yahoo symbol, for example "EUNL.DE".
     pub yahoo: String,
+    /// Price currency (ISO code, for example "EUR", "USD"), read from the provider.
+    #[serde(default)]
+    pub currency: Option<String>,
+    /// Exchange time zone and trading hours, read from the provider (missing for tickers saved before 0.2).
+    #[serde(default)]
+    pub market: Option<Market>,
 }
 
 impl Instrument {
     fn new(isin: &str, name: &str, full: &str, ticker: &str) -> Self {
-        Instrument { id: isin.into(), isin: Some(isin.into()), name: name.into(), full: full.into(), yahoo: format!("{ticker}.DE") }
+        Instrument {
+            id: isin.into(),
+            isin: Some(isin.into()),
+            name: name.into(),
+            full: full.into(),
+            yahoo: format!("{ticker}.DE"),
+            currency: Some("EUR".into()),
+            market: Some(Market::default()),
+        }
     }
     pub fn ticker(&self) -> &str {
         self.yahoo.split('.').next().unwrap_or(&self.yahoo)
+    }
+    /// Trading hours of this ticker; Xetra until the provider has told the real ones.
+    pub fn market(&self) -> Market {
+        self.market.clone().unwrap_or_default()
     }
 }
 

@@ -129,7 +129,8 @@ impl AlarmState {
             let k = format!("{id}|level|{level}");
             if last.c <= level && self.is_armed(&k) {
                 self.armed.insert(k, false);
-                fire("level", format!("{} at {:.2} €, at or below your level {:.2} €", inst.name, last.c, level), last.c);
+                let cur = inst.currency.as_deref().unwrap_or("");
+                fire("level", format!("{} at {:.2} {cur}, at or below your level {:.2} {cur}", inst.name, last.c, level).replace("  ", " ").replace(" ,", ","), last.c);
             } else if last.c > level * 1.01 {
                 self.armed.insert(k, true);
             }
