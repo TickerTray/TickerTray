@@ -49,10 +49,10 @@ body { font-weight: 400; }
 .hero__product [data-slot] { border-radius: var(--radius-inner); background: transparent; }
 .hero__product img { position: static; width: 100%; height: auto; }
 
-/* ---------- the tally: four true figures, ruled, no tiles */
+/* ---------- the tally: three true figures, ruled, no tiles */
 .tally { padding-block: var(--section-gap-s); }
 .tally h2 { font-size: var(--text-section); max-width: 18ch; }
-.tally dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); margin: var(--space-2xl) 0 0; border-top: var(--rule-hair) solid var(--color-rule); }
+.tally dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin: var(--space-2xl) 0 0; border-top: var(--rule-hair) solid var(--color-rule); }
 .tally dl > div { padding: var(--space-lg) var(--space-lg) 0; border-left: var(--rule-hair) solid var(--color-rule); }
 .tally dl > div:first-child { padding-left: 0; border-left: 0; }
 .tally dt { font: 500 clamp(2.25rem, 3vw + 1rem, 3.5rem)/1 var(--font-display); letter-spacing: var(--tracking-display); font-variant-numeric: tabular-nums; color: var(--color-ink); }
@@ -124,8 +124,7 @@ html { scrollbar-color: var(--color-rule) var(--color-paper); caret-color: var(-
 @media (max-width: 60rem) {
   .hero .container, .moments .container, .alarms .container, .get .container { grid-template-columns: minmax(0, 1fr); gap: var(--space-xl); }
   .hero__product { justify-self: start; }
-  .tally dl { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--space-xl); }
-  .tally dl > div:nth-child(3) { padding-left: 0; border-left: 0; }
+  .tally dl > div { padding-inline: var(--space-sm); }
   .slab nav { display: none; }
   .modes { margin-left: auto; }
 }
