@@ -57,7 +57,7 @@
       s.createPriceLine({ price: 30, color: A.col('--down'), lineStyle: 2, lineWidth: 1, axisLabelVisible: false });
       s.createPriceLine({ price: 70, color: A.col('--line-strong'), lineStyle: 2, lineWidth: 1, axisLabelVisible: false });
       m.extra.push(s);
-      m.chart.panes()[1]?.setHeight(64);
+      oscHeight(m);
     }
     // alarm markers on the bar that contains the alarm's day
     const markers = out.alarms.map(a => {
@@ -75,6 +75,13 @@
     m.viewSet = true;
     showCard(m, null);
     bell(m);
+  }
+
+  // Oscillator pane (RSI): a quarter of the chart height (owner: at most a third). Set again on every resize, because
+  // the desk loads while hidden (height 0) and "taller" changes the height.
+  function oscHeight(m) {
+    const h = m.card.querySelector('.c-chart').clientHeight, osc = m.chart.panes()[1];
+    if (h > 0 && osc) osc.setHeight(Math.round(h / 4));
   }
 
   function applyRange(only) {
@@ -116,6 +123,7 @@
       };
       card.querySelector('.bell').onclick = () => A.invoke('mark_read', { id: inst.id });
       card.querySelector('.max').onclick = () => { card.dataset.max = card.dataset.max === '1' ? '0' : '1'; };
+      new ResizeObserver(() => oscHeight(m)).observe(card.querySelector('.c-chart'));
       bus.add(m);
       return m;
     });
