@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>ETF tracker</title>
+<link rel="icon" type="image/svg+xml" href="app.svg">
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="app.css">
+<script src="kit.js"></script>
+<script src="vendor/lightweight-charts.js"></script>
+</head>
+<body>
+<header class="site-header">
+  <div class="header-left">
+    <button id="panel-toggle" class="hb-action hb-action--secondary hb-action--small hb-action--icon" type="button" aria-pressed="false" aria-controls="panel" aria-label="Toggle settings" title="Settings (Esc closes)">
+      <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="7.2" y1="7.4" x2="7.2" y2="12.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+    </button>
+    <span class="wordmark">kit</span>
+  </div>
+  <div class="header-meta">
+    <span class="label">ETF tracker</span>
+    <div data-kit-theme-select></div>
+  </div>
+</header>
+
+<main>
+  <div class="bar desk-bar">
+    <div class="seg seg--compact" id="d-tf" role="group" aria-label="Candle size"></div>
+    <div class="seg seg--compact" id="d-range" role="group" aria-label="Range"></div>
+    <details class="ms" id="d-ind">
+      <summary>Indicators <span class="ms-v"></span></summary>
+      <div class="ms-pop"><div class="ms-list"></div></div>
+    </details>
+    <button class="hb-action hb-action--secondary hb-action--small" id="d-linkall" type="button">Link all</button>
+  </div>
+  <div class="grid" id="d-grid"></div>
+  <p class="hint">Linked charts share candle size, zoom, scroll and crosshair; the chain icon unlinks one chart, relinking snaps it back. Charts by <a href="https://www.tradingview.com/" target="_blank" rel="noopener">TradingView</a> Lightweight Charts. Prices from Yahoo Finance, Xetra, may be delayed.</p>
+</main>
+
+<aside id="panel" class="panel-side" data-open="0" aria-label="Settings" inert>
+  <h2>Refresh</h2>
+  <div id="p-refresh" class="seg seg--compact" role="group" aria-label="Refresh"></div>
+  <p class="pm-note">Auto follows the candle size (1H candles: every 5 minutes). Outside Xetra hours nothing is fetched.</p>
+  <h2>Default candle size</h2>
+  <div id="p-tf" class="seg seg--compact" role="group" aria-label="Default candle size"></div>
+  <h2>Chart type</h2>
+  <div id="p-type" class="seg seg--compact" role="group" aria-label="Chart type"></div>
+  <h2>Instruments</h2>
+  <ul id="p-list" class="pm-list pm-found pm-inst"></ul>
+  <p class="pm-note">Drag to reorder. The field is a price alarm: notify when the price falls to it.</p>
+  <h2>Add instrument</h2>
+  <input id="p-search" class="hb-search" type="search" aria-label="Search by name, ISIN or ticker" placeholder="Name, ISIN or ticker" autocomplete="off" spellcheck="false">
+  <ul id="p-found" class="pm-list pm-found" aria-label="Instruments to add"></ul>
+  <h2>Alarms</h2>
+  <ul class="pm-list pm-alarms">
+    <li><label><input type="checkbox" id="a-dd"> Below 52-week high</label><select id="a-dd-levels" aria-label="Drawdown levels"><option value="10,15,20">10 / 15 / 20 %</option><option value="5,10,15">5 / 10 / 15 %</option><option value="15,25,35">15 / 25 / 35 %</option></select></li>
+    <li><label><input type="checkbox" id="a-drop"> Unusual daily drop</label><select id="a-drop-sigma" aria-label="Standard deviations"><option value="2">2 σ</option><option value="2.5">2.5 σ</option><option value="3">3 σ</option></select></li>
+    <li><label><input type="checkbox" id="a-rsi"> RSI oversold</label><select id="a-rsi-level" aria-label="RSI level"><option value="30">below 30</option><option value="25">below 25</option><option value="35">below 35</option></select></li>
+    <li><label><input type="checkbox" id="a-sma"> Below SMA 200</label></li>
+  </ul>
+  <h2>Delivery</h2>
+  <ul class="pm-list">
+    <li><label><input type="checkbox" id="n-desktop"> Desktop notification</label></li>
+    <li><label><input type="checkbox" id="n-ntfy"> Phone push (ntfy)</label></li>
+  </ul>
+  <div class="pm-row">
+    <input id="n-url" class="hb-field" type="text" aria-label="ntfy topic URL" placeholder="ntfy.sh/your-secret-topic" spellcheck="false">
+    <button id="n-test" class="hb-action hb-action--secondary hb-action--small" type="button">Test</button>
+  </div>
+  <p id="n-status" class="pm-note">&nbsp;</p>
+  <h2>Recent alarms</h2>
+  <ul id="p-log" class="pm-list pm-log"></ul>
+  <h2>Data source</h2>
+  <select id="d-provider" aria-label="Primary source"><option value="yahoo">Yahoo (no key)</option><option value="twelvedata">Twelve Data</option></select>
+  <input id="d-key" class="hb-field pm-wide" type="text" aria-label="Twelve Data key" placeholder="Twelve Data key (fallback)" spellcheck="false">
+  <p id="d-calls" class="pm-note">&nbsp;</p>
+  <h2>Candle store</h2>
+  <p id="s-info" class="pm-note">&nbsp;</p>
+  <div class="pm-row"><button id="s-clear" class="hb-action hb-action--secondary hb-action--small" type="button">Clear store</button><button id="s-refresh" class="hb-action hb-action--secondary hb-action--small" type="button">Refresh now</button></div>
+  <h2>System</h2>
+  <ul class="pm-list"><li><label><input type="checkbox" id="sys-auto"> Start with the computer</label></li></ul>
+</aside>
+<script src="common.js"></script>
+<script src="desk.js"></script>
+</body>
+</html>

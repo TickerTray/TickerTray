@@ -583,6 +583,10 @@ pub fn run() {
             });
             #[cfg(target_os = "macos")]
             app.set_activation_policy(tauri::ActivationPolicy::Accessory);
+            // windows are created only now, so their pages never call the core before it exists
+            for cfg in app.config().app.windows.clone() {
+                tauri::WebviewWindowBuilder::from_config(app.handle(), &cfg)?.build()?;
+            }
             build_tray(app.handle(), s.widget_pinned)?;
             tray_alert(app.handle(), unread);
             if let Some(w) = app.get_webview_window("widget") {

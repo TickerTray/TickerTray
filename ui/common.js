@@ -1,0 +1,144 @@
+/* ETF tracker: shared UI code for the widget and the desk. Data comes from the Rust core (window.__TAURI__). */
+(() => {
+  const T = window.__TAURI__;
+  const invoke = (cmd, args) => T.core.invoke(cmd, args);
+  const listen = (ev, fn) => T.event.listen(ev, e => fn(e.payload));
+  const LWC = window.LightweightCharts;
+
+  // Candle sizes: longest range in days (owner decision 2026-11-29), widget span in days, the range presets and the candle each picks.
+  const CANDLES = ['15m', '1H', '4H', '1D', '1W'];
+  const CAP = { '15m': 31, '1H': 365, '4H': 365, '1D': 1830, '1W': Infinity };
+  const W_SPAN = { '15m': 1, '1H': 7, '4H': 31, '1D': 92, '1W': 365 };
+  const RANGES = { '1D': [1, '15m'], '1W': [7, '1H'], '1M': [31, '1H'], '3M': [92, '4H'], '1Y': [365, '1D'], '5Y': [1830, '1W'] };
+  const BASE = { '15m': '15m', '1H': '1h', '4H': '1h', '1D': '1d', '1W': '1d' };
+
+  const eur = new Intl.NumberFormat('de-DE', { style: 'currency', currency: 'EUR', minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const num = v => v.toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const pct = v => (v >= 0 ? '+' : '') + v.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 }) + ' %';
+  const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+
+  const col = n => KitUI.cssColor(n) || '#888';
+  function alpha(c, a) {   // cssColor gives rgb() or hex; the chart needs rgba()
+    const n = c.startsWith('#') ? [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16)) : (c.match(/[\d.]+/g) || [128, 128, 128]).slice(0, 3);
+    return `rgba(${n.join(', ')}, ${a})`;
+  }
+
+  function chartOptions(mini) {
+    return {
+      autoSize: true,
+      layout: { background: { type: 'solid', color: 'transparent' }, textColor: col('--muted'), fontFamily: 'DM Sans', fontSize: 11, attributionLogo: !mini,
+        panes: { separatorColor: col('--line'), separatorHoverColor: col('--line-strong') } },
+      grid: { vertLines: { color: mini ? 'transparent' : col('--line') }, horzLines: { color: mini ? 'transparent' : col('--line') } },
+      // fixed axis width: label length changes while zooming must not shift the plot sideways, and stacked charts stay aligned
+      rightPriceScale: { visible: !mini, borderVisible: false, minimumWidth: 76 },
+      timeScale: { visible: !mini, borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 3 },
+      crosshair: { mode: LWC.CrosshairMode.Normal, vertLine: { color: col('--line-strong'), labelBackgroundColor: col('--control-on') },
+        horzLine: { visible: !mini, color: col('--line-strong'), labelBackgroundColor: col('--control-on') } },
+      handleScale: true, handleScroll: true,   // full interaction: wheel zoom, drag pan, axis drag scale
+      localization: { locale: 'de-DE', priceFormatter: p => num(p),
+        timeFormatter: t => new Date(t * 1000).toLocaleString('de-DE', { timeZone: 'Europe/Berlin', day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) },
+    };
+  }
+
+  // Charts of different ETFs can have different bars (a missing bar, a shorter history), so a logical position is mapped
+  // through its bar time: same time, same place; beyond the last bar the bar distance is kept.
+  function idxOf(times, t) {
+    const n = times.length;
+    if (t <= times[0]) return -(times[0] - t) / Math.max(1, (times[1] ?? times[0] + 1) - times[0]);
+    if (t >= times[n - 1]) return n - 1;
+    let lo = 0, hi = n - 1;
+    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (times[mid] <= t) lo = mid; else hi = mid; }
+    return lo;
+  }
+  function mapIdx(a, b, x) {
+    const ta = a.times, tb = b.times;
+    if (!ta?.length || !tb?.length) return x;
+    const n = ta.length - 1;
+    if (x >= n) return (tb.length - 1) + (x - n);
+    if (x <= 0) return idxOf(tb, ta[0]) + x;
+    const i = Math.floor(x);
+    return idxOf(tb, ta[i]) + (x - i);
+  }
+  const mapRange = (a, b, r) => ({ from: mapIdx(a, b, r.from), to: mapIdx(a, b, r.to) });
+
+  /** Linked charts share the visible range (by time) and the crosshair time. Members: { chart, main, times, byTime, linked, onHover }. */
+  function makeBus() {
+    const members = []; let busy = false;
+    return {
+      members,
+      add(m) {
+        members.push(m);
+        m.chart.timeScale().subscribeVisibleLogicalRangeChange(r => {
+          if (busy || !r || !m.linked || !m.main) return; busy = true;
+          for (const o of members) if (o !== m && o.linked && o.main) o.chart.timeScale().setVisibleLogicalRange(mapRange(m, o, r));
+          busy = false;
+        });
+        m.chart.subscribeCrosshairMove(p => {
+          m.onHover?.(p.time);
+          if (busy || !m.linked) return; busy = true;
+          for (const o of members) {
+            if (o === m || !o.linked || !o.main) continue;
+            const b = p.time && o.byTime?.get(p.time);
+            if (b) o.chart.setCrosshairPosition(b.close, p.time, o.main); else o.chart.clearCrosshairPosition();
+            o.onHover?.(p.time);
+          }
+          busy = false;
+        });
+      },
+      remove(m) { const i = members.indexOf(m); if (i >= 0) members.splice(i, 1); },
+      lead(except) { return members.find(o => o !== except && o.linked && o.main && o.times?.length); },
+      /** Move one chart to the group's view (after its data arrived, or when relinked). */
+      snap(m) {
+        const lead = this.lead(m), r = lead?.chart.timeScale().getVisibleLogicalRange();
+        if (!r || !m.times?.length) return false;
+        busy = true; m.chart.timeScale().setVisibleLogicalRange(mapRange(lead, m, r)); busy = false;
+        return true;
+      },
+    };
+  }
+
+  const toCandle = b => ({ time: b.t, open: b.o, high: b.h, low: b.l, close: b.c });
+  const toLine = b => ({ time: b.t, value: b.c });
+
+  /** (Re)create the main series in the chosen chart type and fill it. */
+  function setMain(m, bars, type) {
+    if (m.main && m.mainType !== type) { m.chart.removeSeries(m.main); m.main = null; m.markers = null; }
+    if (!m.main) {
+      const c = col('--accent');
+      if (type === 'line') m.main = m.chart.addSeries(LWC.LineSeries, { color: c, lineWidth: 2, priceLineVisible: false });
+      else if (type === 'area') m.main = m.chart.addSeries(LWC.AreaSeries, { lineColor: c, topColor: alpha(c, .33), bottomColor: alpha(c, .02), lineWidth: 2, priceLineVisible: false });
+      else m.main = m.chart.addSeries(LWC.CandlestickSeries, { upColor: col('--up'), downColor: col('--down'), wickUpColor: col('--up'), wickDownColor: col('--down'), borderVisible: false, priceLineVisible: false });
+      m.mainType = type;
+    }
+    m.main.setData(bars.map(type === 'candles' ? toCandle : toLine));
+    m.byTime = new Map(bars.map(b => [b.t, { close: b.c, open: b.o, high: b.h, low: b.l }]));
+    m.times = bars.map(b => b.t);
+  }
+
+  function seg(el, values, current, onPick, labels) {
+    el.innerHTML = '';
+    for (const v of values) {
+      const b = document.createElement('button'); b.type = 'button'; b.dataset.v = v; b.textContent = labels?.[v] ?? v; b.setAttribute('aria-pressed', String(v === current));
+      b.onclick = () => { press(el, v); onPick(v); };
+      el.append(b);
+    }
+  }
+  const press = (el, v) => { for (const b of el.children) b.setAttribute('aria-pressed', String(b.dataset.v === v)); };
+
+  /** Visible time window for a range in days, ending at the last bar; 1 day shows the last trading day. */
+  function windowFor(bars, days) {
+    const last = bars.at(-1).t;
+    const from = days <= 1 ? last - 9 * 3600 : last - days * 86400;
+    return { from: Math.max(from, bars[0].t), to: last };
+  }
+
+  const ICON = {
+    link: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6.5 9.5l3-3M7 4.6l1-1a2.6 2.6 0 0 1 3.7 3.7l-1 1M9 11.4l-1 1a2.6 2.6 0 0 1-3.7-3.7l1-1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>',
+    bell: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M4 11V7a4 4 0 0 1 8 0v4l1 1.2H3zM6.6 13.6a1.5 1.5 0 0 0 2.8 0" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round"/></svg>',
+    max: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="2" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>',
+    x: '<svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true"><path d="M4 4l8 8M12 4l-8 8" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>',
+    plus: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>',
+  };
+
+  window.App = { invoke, listen, LWC, CANDLES, CAP, W_SPAN, RANGES, BASE, eur, num, pct, esc, col, alpha, chartOptions, makeBus, setMain, seg, press, windowFor, toLine, ICON };
+})();

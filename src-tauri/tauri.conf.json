@@ -11,10 +11,11 @@
     "windows": [
       {
         "label": "widget",
+        "create": false,
         "title": "ETF tracker",
         "url": "widget.html",
         "width": 380,
-        "height": 330,
+        "height": 340,
         "minWidth": 280,
         "minHeight": 160,
         "decorations": false,
@@ -26,6 +27,7 @@
       },
       {
         "label": "desk",
+        "create": false,
         "title": "ETF tracker",
         "url": "desk.html",
         "width": 1280,

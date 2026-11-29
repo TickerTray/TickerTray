@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark light">
+<title>ETF tracker</title>
+<link rel="stylesheet" href="kit.css">
+<link rel="stylesheet" href="app.css">
+<script src="kit.js"></script>
+<script src="vendor/lightweight-charts.js"></script>
+</head>
+<body class="widget-page">
+<div class="widget">
+  <div class="w-head" data-tauri-drag-region>
+    <span class="w-title" data-tauri-drag-region>ETF</span>
+    <div class="seg seg--compact" id="w-tf" role="group" aria-label="Candle size"></div>
+    <span class="w-grip" data-tauri-drag-region></span>
+    <span class="w-tools">
+      <button class="hb-action hb-action--secondary hb-action--small hb-action--icon" id="w-pin" type="button" aria-pressed="true" aria-label="Pin on top" title="Pinned: always on top">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6 2h4l-.6 4 2.6 2.4H4L6.6 6zM8 8.4V14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/></svg>
+      </button>
+      <button class="hb-action hb-action--secondary hb-action--small hb-action--icon" id="w-desk" type="button" aria-label="Open chart desk" title="Open chart desk">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M9.5 2.5h4v4M13.5 2.5 9 7M6.5 13.5h-4v-4M2.5 13.5 7 9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+      </button>
+      <button class="hb-action hb-action--secondary hb-action--small hb-action--icon" id="w-hide" type="button" aria-label="Hide widget" title="Hide (the tray icon shows it again)">
+        <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3.5 8h9" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </button>
+    </span>
+  </div>
+  <div class="w-rows" id="w-rows"></div>
+  <div class="w-axis" id="w-axis"></div>
+</div>
+<script src="common.js"></script>
+<script src="widget.js"></script>
+</body>
+</html>
