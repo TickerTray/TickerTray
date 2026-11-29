@@ -4,7 +4,6 @@
   let settings = await A.invoke('get_settings');
   let candle = settings.default_candle || '1H';
   let range = Object.keys(A.RANGES).filter(r => A.RANGES[r][1] === candle && A.RANGES[r][0] <= A.CAP[candle]).at(-1) || '1M';
-  let first = true;
   let unread = new Set();
   const IND = ['SMA 50', 'SMA 200', 'Bollinger', 'RSI', 'Volume'];
   const bus = A.makeBus();
@@ -19,7 +18,7 @@
     m.card.querySelector('.c-px').textContent = A.eur.format(last);
     const el = m.card.querySelector('.c-ch');
     if (out.prev_close) { const ch = (last / out.prev_close - 1) * 100; el.textContent = A.pct(ch); el.className = 'c-ch ' + (ch >= 0 ? 'up' : 'down'); el.title = 'Change since the previous close'; }
-    const b = t && m.byTime.get(t);
+    const b = t && m.byTime?.get(t);
     const id = m.card.querySelector('.c-id');
     if (b) id.textContent = `O ${A.num(b.open)}  H ${A.num(b.high)}  L ${A.num(b.low)}  C ${A.num(b.close)}`;
     else id.textContent = m.inst.yahoo.split('.')[0] + (out.stale ? '  ·  data from ' + (out.last_fetch ? new Date(out.last_fetch * 1000).toLocaleTimeString('de-DE') : 'before this start') : '');
@@ -34,31 +33,50 @@
   const lineOpts = (c, extra) => ({ color: c, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...extra });
   const pts = (bars, vals) => bars.flatMap((b, i) => vals[i] == null ? [] : [{ time: b.t, value: vals[i] }]);
 
+  // Indicator series are created once and then only get new data, so the RSI pane keeps its height across candle switches;
+  // a series is removed only when its indicator is switched off.
+  const IND_DEF = {
+    'SMA 50': (m) => [m.chart.addSeries(A.LWC.LineSeries, lineOpts(A.col('--data-2')))],
+    'SMA 200': (m) => [m.chart.addSeries(A.LWC.LineSeries, lineOpts(A.col('--data-5')))],
+    'Bollinger': (m) => [0, 1].map(() => m.chart.addSeries(A.LWC.LineSeries, lineOpts(A.col('--data-7'), { lineStyle: 2 }))),
+    'Volume': (m) => {
+      const s = m.chart.addSeries(A.LWC.HistogramSeries, { priceScaleId: 'vol', color: A.col('--dim'), priceLineVisible: false, lastValueVisible: false, priceFormat: { type: 'volume' } });
+      s.priceScale().applyOptions({ scaleMargins: { top: .82, bottom: 0 } });
+      return [s];
+    },
+    'RSI': (m) => {
+      const s = m.chart.addSeries(A.LWC.LineSeries, { color: A.col('--accent'), lineWidth: 1, priceLineVisible: false, lastValueVisible: true }, 1);
+      s.createPriceLine({ price: 30, color: A.col('--down'), lineStyle: 2, lineWidth: 1, axisLabelVisible: false });
+      s.createPriceLine({ price: 70, color: A.col('--line-strong'), lineStyle: 2, lineWidth: 1, axisLabelVisible: false });
+      requestAnimationFrame(() => oscHeight(m));
+      return [s];
+    },
+  };
+  function indicators(m, out) {
+    const bars = out.bars, on = new Set(settings.indicators);
+    m.ind ??= {};
+    for (const k of Object.keys(m.ind)) if (!on.has(k)) { for (const s of m.ind[k]) m.chart.removeSeries(s); delete m.ind[k]; }
+    for (const k of IND) {
+      if (!on.has(k)) continue;
+      const s = m.ind[k] ??= IND_DEF[k](m);
+      if (k === 'SMA 50') s[0].setData(pts(bars, out.sma50));
+      else if (k === 'SMA 200') s[0].setData(pts(bars, out.sma200));
+      else if (k === 'Bollinger') { s[0].setData(pts(bars, out.bb_up)); s[1].setData(pts(bars, out.bb_lo)); }
+      else if (k === 'Volume') s[0].setData(bars.map(b => ({ time: b.t, value: b.v })));
+      else if (k === 'RSI') s[0].setData(pts(bars, out.rsi));
+    }
+  }
+
   function draw(m, out) {
     m.out = out;
     const bars = out.bars;
     if (!bars.length) { showCard(m, null); return; }
-    for (const s of m.extra) m.chart.removeSeries(s);
-    m.extra = [];
-    A.setMain(m, bars, settings.chart_type);
-    const on = new Set(settings.indicators);
-    if (on.has('SMA 50')) { const s = m.chart.addSeries(A.LWC.LineSeries, lineOpts(A.col('--data-2'))); s.setData(pts(bars, out.sma50)); m.extra.push(s); }
-    if (on.has('SMA 200')) { const s = m.chart.addSeries(A.LWC.LineSeries, lineOpts(A.col('--data-5'))); s.setData(pts(bars, out.sma200)); m.extra.push(s); }
-    if (on.has('Bollinger')) for (const band of [out.bb_up, out.bb_lo]) { const s = m.chart.addSeries(A.LWC.LineSeries, lineOpts(A.col('--data-7'), { lineStyle: 2 })); s.setData(pts(bars, band)); m.extra.push(s); }
-    if (on.has('Volume')) {
-      const s = m.chart.addSeries(A.LWC.HistogramSeries, { priceScaleId: 'vol', color: A.col('--dim'), priceLineVisible: false, lastValueVisible: false, priceFormat: { type: 'volume' } });
-      s.priceScale().applyOptions({ scaleMargins: { top: .82, bottom: 0 } });
-      s.setData(bars.map(b => ({ time: b.t, value: b.v })));
-      m.extra.push(s);
-    }
-    if (on.has('RSI')) {
-      const s = m.chart.addSeries(A.LWC.LineSeries, { color: A.col('--accent'), lineWidth: 1, priceLineVisible: false, lastValueVisible: true }, 1);
-      s.setData(pts(bars, out.rsi));
-      s.createPriceLine({ price: 30, color: A.col('--down'), lineStyle: 2, lineWidth: 1, axisLabelVisible: false });
-      s.createPriceLine({ price: 70, color: A.col('--line-strong'), lineStyle: 2, lineWidth: 1, axisLabelVisible: false });
-      m.extra.push(s);
-      oscHeight(m);
-    }
+    const fresh = !m.viewSet;
+    // later data (a fill with older history, a refresh) keeps the visible time window; a new candle or range sets it
+    A.keepView(m, () => {
+      A.setMain(m, bars, settings.chart_type);
+      indicators(m, out);
+    });
     // alarm markers on the bar that contains the alarm's day
     const markers = out.alarms.map(a => {
       let i = bars.length - 1;
@@ -66,13 +84,7 @@
       return { time: bars[i].t, position: 'belowBar', color: A.col('--energy'), shape: 'arrowUp', text: a.rule === 'drawdown' ? `-${Math.round(a.value)} % vs high` : a.rule === 'rsi' ? `RSI ${Math.round(a.value)}` : a.rule };
     }).filter((x, i, arr) => arr.findIndex(y => y.time === x.time) === i).sort((a, b) => a.time - b.time);
     if (m.markers) m.markers.setMarkers(markers); else m.markers = A.LWC.createSeriesMarkers(m.main, markers);
-    if (first && !bus.lead(m)) {
-      first = false;
-      applyRange(m);
-    } else if (!m.linked || !bus.snap(m)) {
-      if (!m.viewSet) applyRange(m);
-    }
-    m.viewSet = true;
+    if (fresh) { applyRange(m); m.viewSet = true; }   // every chart sets the same time window itself, so they line up
     showCard(m, null);
     bell(m);
   }
@@ -87,22 +99,27 @@
   function applyRange(only) {
     for (const m of only ? [only] : members) {
       if (!m.out?.bars.length || (!only && !m.linked)) continue;
-      m.chart.timeScale().setVisibleRange(A.windowFor(m.out.bars, A.RANGES[range][0]));
+      A.setView(m, A.windowFor(m.out.bars, A.RANGES[range][0]));
     }
   }
 
-  async function load(m, fill) {
+  // gen: answers for an earlier candle size that arrive late are dropped
+  let gen = 0;
+  async function load(m, fill, g = gen) {
     const args = { id: m.inst.id, candle };
-    draw(m, await A.invoke('get_series', { ...args, window: 'desk' }));
+    const out = await A.invoke('get_series', { ...args, window: 'desk' });
+    if (g !== gen) return;
+    draw(m, out);
     if (!fill) return;
     const changed = await A.invoke('fill_series', args).catch(e => { console.warn(m.inst.id, e); return false; });
-    if (changed) draw(m, await A.invoke('get_series', { ...args, window: 'desk' }));
+    if (!changed || g !== gen) return;
+    const again = await A.invoke('get_series', { ...args, window: 'desk' });
+    if (g === gen) draw(m, again);
   }
 
   function build() {
     for (const m of members) { bus.remove(m); m.chart.remove(); }
     grid.innerHTML = '';
-    first = true;
     members = settings.instruments.map(inst => {
       const card = document.createElement('article'); card.className = 'card'; card.dataset.linked = '1'; card.dataset.id = inst.id;
       card.innerHTML = `<div class="c-head"><span class="c-name">${A.esc(inst.name)}</span><span class="c-id" title="${A.esc(inst.full)}${inst.isin ? ' · ' + inst.isin : ''} · ${A.esc(inst.yahoo)}"></span>
@@ -113,8 +130,9 @@
         <div class="c-chart"></div>`;
       grid.append(card);
       const chart = A.LWC.createChart(card.querySelector('.c-chart'), A.chartOptions(false));
-      const m = { inst, chart, card, linked: true, extra: [] };
+      const m = { inst, chart, card, linked: true, ind: {} };
       m.onHover = t => showCard(m, t);
+      A.track(m);
       card.querySelector('.link').onclick = ev => {
         m.linked = !m.linked;
         const b = ev.currentTarget; b.setAttribute('aria-pressed', String(m.linked)); card.dataset.linked = m.linked ? '1' : '0';
@@ -131,15 +149,16 @@
   }
 
   async function loadAll() {
-    for (const m of members) { m.viewSet = false; m.times = []; }   // old candle's bars must not lead the new view
-    for (const m of members) await load(m, false);       // from the store: instant
-    await Promise.all(members.map(m => load(m, true)));    // then only the missing bars
+    const g = ++gen;
+    for (const m of members) { m.viewSet = false; m.times = []; m.view = null; }   // old candle's bars must not lead the new view
+    for (const m of members) await load(m, false, g);       // from the store: instant
+    await Promise.all(members.map(m => load(m, true, g)));  // then only the missing bars
   }
 
   // ---------------------------------------------------------------- toolbar: candle and range steer each other
   const tfEl = document.getElementById('d-tf'), rangeEl = document.getElementById('d-range');
   A.seg(tfEl, A.CANDLES, candle, v => {
-    candle = v; first = true;
+    candle = v;
     if (A.RANGES[range][0] > A.CAP[v]) { range = Object.keys(A.RANGES).filter(r => A.RANGES[r][0] <= A.CAP[v]).at(-1); A.press(rangeEl, range); }
     loadAll();
   });
@@ -148,7 +167,7 @@
   A.seg(rangeEl, Object.keys(A.RANGES), range, v => {
     range = v;
     const tf = A.RANGES[v][1];
-    if (tf !== candle) { candle = tf; A.press(tfEl, tf); first = true; loadAll(); } else applyRange();
+    if (tf !== candle) { candle = tf; A.press(tfEl, tf); loadAll(); } else applyRange();
   });
   for (const b of rangeEl.children) b.title = `${b.dataset.v} with ${A.RANGES[b.dataset.v][1]} candles`;
   document.getElementById('d-linkall').onclick = () => {
@@ -322,7 +341,13 @@
   document.addEventListener('kit:themechange', () => {
     for (const m of members) {
       m.chart.applyOptions(A.chartOptions(false));
-      if (m.out) { m.chart.removeSeries(m.main); m.main = null; m.markers = null; m.mainType = null; draw(m, m.out); }
+      if (m.out) {
+        // new theme colours: recreate the series
+        for (const k of Object.keys(m.ind || {})) for (const s of m.ind[k]) m.chart.removeSeries(s);
+        m.ind = {};
+        m.chart.removeSeries(m.main); m.main = null; m.markers = null; m.mainType = null;
+        draw(m, m.out);
+      }
     }
   });
 

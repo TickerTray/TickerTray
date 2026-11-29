@@ -80,7 +80,9 @@
       add(m) {
         members.push(m);
         m.chart.timeScale().subscribeVisibleLogicalRangeChange(r => {
-          if (busy || !r || !m.linked || !m.main) return; busy = true;
+          // a follower (the widget's shared time axis) never moves the others
+          // and a chart in the middle of our own data or view change (m.updating) does not either: only user moves propagate
+          if (busy || !r || !m.linked || !m.main || m.follower || m.updating) return; busy = true;
           for (const o of members) if (o !== m && o.linked && o.main) o.chart.timeScale().setVisibleLogicalRange(mapRange(m, o, r));
           busy = false;
         });
@@ -97,7 +99,7 @@
         });
       },
       remove(m) { const i = members.indexOf(m); if (i >= 0) members.splice(i, 1); },
-      lead(except) { return members.find(o => o !== except && o.linked && o.main && o.times?.length); },
+      lead(except) { return members.find(o => o !== except && o.linked && !o.follower && o.main && o.times?.length); },
       /** Move one chart to the group's view (after its data arrived, or when relinked). */
       snap(m) {
         const lead = this.lead(m), r = lead?.chart.timeScale().getVisibleLogicalRange();
@@ -121,9 +123,40 @@
       else m.main = m.chart.addSeries(LWC.CandlestickSeries, { upColor: col('--up'), downColor: col('--down'), wickUpColor: col('--up'), wickDownColor: col('--down'), borderVisible: false, priceLineVisible: false });
       m.mainType = type;
     }
-    m.main.setData(bars.map(type === 'candles' ? toCandle : toLine));
+    // lookups first: setData can fire crosshair events that already read them
     m.byTime = new Map(bars.map(b => [b.t, { close: b.c, open: b.o, high: b.h, low: b.l }]));
     m.times = bars.map(b => b.t);
+    m.main.setData(bars.map(type === 'candles' ? toCandle : toLine));
+  }
+
+  // Each chart keeps its intended view as a time window in m.view. The chart applies a new range only on its next frame,
+  // so reading it back right after a change returns the old one; m.view is updated from the chart's own range events only
+  // while no change of ours is pending (user drags, wheel zoom, linked moves).
+  function track(m) {
+    m.chart.timeScale().subscribeVisibleTimeRangeChange(r => { if (r && !m.updating) m.view = { from: r.from, to: r.to }; });
+  }
+  function quiet(m) {
+    m.updating = (m.updating || 0) + 1;
+    requestAnimationFrame(() => requestAnimationFrame(() => { m.updating--; }));
+  }
+  /** Show a time window. */
+  function setView(m, win) {
+    quiet(m);
+    m.view = win;
+    m.chart.timeScale().setVisibleRange(win);
+  }
+  /** Replace a chart's data without moving its view: the time window stays (a fill that adds older history in front would
+   *  otherwise shift the bar-index view to the oldest bars); a view that showed the newest bar follows new bars. */
+  function keepView(m, update) {
+    const lastT = m.times?.at(-1), v = m.view;
+    quiet(m);
+    update();
+    if (!v) return false;
+    let { from, to } = v;
+    const newLast = m.times?.at(-1);
+    if (lastT && newLast > lastT && to >= lastT) { from += newLast - lastT; to += newLast - lastT; }
+    setView(m, { from, to });
+    return true;
   }
 
   function seg(el, values, current, onPick, labels) {
@@ -151,5 +184,5 @@
     plus: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>',
   };
 
-  window.App = { invoke, listen, LWC, CANDLES, CAP, W_SPAN, RANGES, BASE, eur, num, pct, esc, col, alpha, chartOptions, makeBus, setMain, seg, press, windowFor, toLine, ICON };
+  window.App = { invoke, listen, LWC, CANDLES, CAP, W_SPAN, RANGES, BASE, eur, num, pct, esc, col, alpha, chartOptions, makeBus, setMain, track, setView, keepView, seg, press, windowFor, toLine, ICON };
 })();

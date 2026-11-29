@@ -4,7 +4,6 @@
   let settings = await A.invoke('get_settings');
   let candle = settings.widget_candle || '1H';
   let unread = new Set();
-  let first = true;
   const bus = A.makeBus();
   const rowsEl = document.getElementById('w-rows');
   let members = [];
@@ -14,7 +13,7 @@
     ...A.chartOptions(true), handleScale: false, handleScroll: false,
     timeScale: { visible: true, borderVisible: false, timeVisible: true, rightOffset: 3 }, crosshair: { vertLine: { visible: false }, horzLine: { visible: false } },
   });
-  const axisM = { chart: axis, main: axis.addSeries(A.LWC.LineSeries, { visible: false }), linked: true, times: [], byTime: new Map() };
+  const axisM = { chart: axis, main: axis.addSeries(A.LWC.LineSeries, { visible: false }), linked: true, follower: true, times: [], byTime: new Map() };
   bus.add(axisM);
 
   function showRow(m, t) {
@@ -23,7 +22,7 @@
     const r = m.chart.timeScale().getVisibleLogicalRange();
     const firstVisible = bars[Math.max(0, Math.min(bars.length - 1, Math.ceil(r?.from ?? 0)))];
     // no price in the widget (owner: prices say little here); only the change over the visible window, or up to the hovered bar
-    const hovered = t && m.byTime.get(t);
+    const hovered = t && m.byTime?.get(t);
     const close = hovered ? hovered.close : bars.at(-1).c;
     const ch = (close / firstVisible.c - 1) * 100, el = m.row.querySelector('.w-ch');
     el.textContent = A.pct(ch); el.className = 'w-ch ' + (ch >= 0 ? 'up' : 'down');
@@ -36,38 +35,40 @@
       + (m.out?.stale ? `<i class="stale-mark" title="Data from ${m.out.last_fetch ? new Date(m.out.last_fetch * 1000).toLocaleTimeString('de-DE') : 'before this start'}"></i>` : '');
   }
 
+  // Every row sets its own view by time (the same window for all, so they line up); later data keeps the view (keepView).
   function draw(m, out) {
     m.out = out;
     if (!out.bars.length) { marks(m); return; }
-    const ts = m.chart.timeScale();
-    A.setMain(m, out.bars, 'candles');
+    // the data swap itself is marked as ours (keepView), so its interim range never reaches the linked rows
+    A.keepView(m, () => A.setMain(m, out.bars, 'candles'));
+    if (!m.viewSet) { A.setView(m, A.windowFor(out.bars, A.W_SPAN[candle])); m.viewSet = true; }
     if (m === members[0]) {
       axisM.main.setData(out.bars.map(A.toLine));
       axisM.times = m.times;
       axisM.byTime = m.byTime;
-    }
-    if (first && m === members[0]) {
-      first = false;
-      ts.setVisibleRange(A.windowFor(out.bars, A.W_SPAN[candle]));
-    } else if (!bus.snap(m)) {
-      ts.setVisibleRange(A.windowFor(out.bars, A.W_SPAN[candle]));
+      if (m.view) axis.timeScale().setVisibleRange(m.view);   // the axis shows the first row's window
     }
     showRow(m, null);
     marks(m);
   }
 
-  async function load(m, fill) {
+  // gen: answers for an earlier candle size that arrive late are dropped
+  let gen = 0;
+  async function load(m, fill, g = gen) {
     const args = { id: m.inst.id, candle };
-    draw(m, await A.invoke('get_series', { ...args, window: 'widget' }));
+    const out = await A.invoke('get_series', { ...args, window: 'widget' });
+    if (g !== gen) return;
+    draw(m, out);
     if (!fill) return;
     const changed = await A.invoke('fill_series', args).catch(e => { console.warn(m.inst.id, e); return false; });
-    if (changed) draw(m, await A.invoke('get_series', { ...args, window: 'widget' }));
+    if (!changed || g !== gen) return;
+    const again = await A.invoke('get_series', { ...args, window: 'widget' });
+    if (g === gen) draw(m, again);
   }
 
   function build() {
     for (const m of members) { bus.remove(m); m.chart.remove(); }
     rowsEl.innerHTML = '';
-    first = true;
     members = settings.instruments.map(inst => {
       const row = document.createElement('div'); row.className = 'w-row';
       row.innerHTML = `<div class="w-meta" title="${A.esc(inst.full)}: open in the chart desk"><span class="w-name"></span><span class="w-ch"></span></div><div class="w-chart"></div>`;
@@ -75,6 +76,7 @@
       const chart = A.LWC.createChart(row.querySelector('.w-chart'), A.chartOptions(true));
       const m = { inst, chart, row, linked: true };
       m.onHover = t => showRow(m, t);
+      A.track(m);
       row.querySelector('.w-meta').onclick = () => { A.invoke('open_desk', { id: inst.id }); A.invoke('mark_read', { id: inst.id }); };
       bus.add(m);
       marks(m);
@@ -98,9 +100,10 @@
   }
 
   async function loadAll() {
-    for (const m of members) m.times = [];               // old candle's bars must not lead the new view
-    for (const m of members) await load(m, false);       // from the store first: instant
-    await Promise.all(members.map(m => load(m, true)));    // then only what is missing
+    const g = ++gen;
+    for (const m of members) { m.times = []; m.viewSet = false; m.view = null; }
+    for (const m of members) await load(m, false, g);       // from the store first: instant
+    await Promise.all(members.map(m => load(m, true, g)));  // then only what is missing
   }
 
   async function refreshAlarms() {
@@ -111,7 +114,7 @@
 
   // header
   A.seg(document.getElementById('w-tf'), A.CANDLES, candle, async v => {
-    candle = v; first = true;
+    candle = v;
     settings = { ...settings, widget_candle: v };
     A.invoke('save_settings', { settings });
     await loadAll();
@@ -131,8 +134,10 @@
   A.listen('settings', s => {
     const rebuild = JSON.stringify(s.instruments) !== JSON.stringify(settings.instruments);
     settings = s; showPin();
-    if (s.widget_candle !== candle) { candle = s.widget_candle; A.press(document.getElementById('w-tf'), candle); first = true; }
-    if (rebuild) { build(); loadAll(); }
+    const recandle = s.widget_candle !== candle;
+    if (recandle) { candle = s.widget_candle; A.press(document.getElementById('w-tf'), candle); }
+    if (rebuild) build();
+    if (rebuild || recandle) loadAll();
   });
   A.listen('alarm', refreshAlarms);
   A.listen('alarms-read', refreshAlarms);
