@@ -5,19 +5,19 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
 <title>TickerTray: live stock and ETF charts in your system tray (free, Windows, macOS, Linux)</title>
-<meta name="description" content="TickerTray is a free, open-source desktop app that keeps live candlestick charts of your ETFs, stocks and indices in a small widget and the system tray: synced multi-chart desk, RSI and moving averages, and buy-the-dip alerts. Windows, macOS, Linux.">
-<meta name="keywords" content="stock ticker app, ETF tracker, system tray stock ticker, menu bar stock app, desktop stock widget, live stock charts, candlestick chart app, MSCI World tracker, buy the dip alert, RSI alert, free stock tracker Windows, stock widget macOS, stock ticker Linux">
+<meta name="description" content="TickerTray is a free, open-source desktop app that keeps live candlestick charts of your ETFs, stocks and indices in a small widget and the system tray: synced multi-chart desk, RSI and moving averages, and price alerts. Windows, macOS, Linux.">
+<meta name="keywords" content="stock ticker app, ETF tracker, system tray stock ticker, menu bar stock app, desktop stock widget, live stock charts, candlestick chart app, MSCI World tracker, stock price alert, ETF alert, free stock tracker Windows, stock widget macOS, stock ticker Linux">
 <link rel="canonical" href="https://tebjan.github.io/TickerTray/">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="TickerTray">
 <meta property="og:title" content="TickerTray: live stock and ETF charts in your system tray">
-<meta property="og:description" content="Free desktop widget with live candlestick charts, synced multi-chart desk, indicators and buy-the-dip alerts. Windows, macOS, Linux.">
+<meta property="og:description" content="Free desktop widget with live candlestick charts, synced multi-chart desk, indicators and price alerts. Windows, macOS, Linux.">
 <meta property="og:url" content="https://tebjan.github.io/TickerTray/">
 <meta property="og:image" content="https://tebjan.github.io/TickerTray/img/desk-dark.png">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="TickerTray: live stock and ETF charts in your system tray">
-<meta name="twitter:description" content="Free desktop widget with live candlestick charts, synced charts, indicators and buy-the-dip alerts.">
+<meta name="twitter:description" content="Free desktop widget with live candlestick charts, synced charts, indicators and price alerts.">
 <meta name="twitter:image" content="https://tebjan.github.io/TickerTray/img/desk-dark.png">
 <script type="application/ld+json">
 {
@@ -26,7 +26,7 @@
   "name": "TickerTray",
   "applicationCategory": "FinanceApplication",
   "operatingSystem": "Windows 10, Windows 11, macOS, Linux",
-  "description": "Live candlestick charts of ETFs, stocks and indices in a desktop widget and the system tray: synced multi-chart desk, indicators (SMA, Bollinger Bands, RSI, volume) and buy-the-dip alerts with desktop and phone notifications.",
+  "description": "Live candlestick charts of ETFs, stocks and indices in a desktop widget and the system tray: synced multi-chart desk, indicators (SMA, Bollinger Bands, RSI, volume) and price alerts with desktop and phone notifications.",
   "url": "https://tebjan.github.io/TickerTray/",
   "downloadUrl": "https://github.com/tebjan/TickerTray/releases/latest",
   "image": "https://tebjan.github.io/TickerTray/img/desk-dark.png",
@@ -47,7 +47,7 @@
     { "@type": "Question", "name": "Is TickerTray free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. TickerTray is free and open source, with no account, no ads and no tracking." } },
     { "@type": "Question", "name": "Which stocks and ETFs can I track?", "acceptedAnswer": { "@type": "Answer", "text": "Any symbol Yahoo Finance knows: ETFs such as MSCI World, FTSE All-World, S&P 500 and Nasdaq 100 (popular UCITS ETFs on Xetra are preset), stocks, indices and crypto. Search by name, ticker or ISIN." } },
     { "@type": "Question", "name": "Are the prices real-time?", "acceptedAnswer": { "@type": "Answer", "text": "Prices come from Yahoo Finance and can be delayed by a few minutes depending on the exchange. TickerTray refreshes as often as the candle size needs, from every minute for 15-minute candles to hourly for weekly candles, and pauses outside trading hours." } },
-    { "@type": "Question", "name": "How do the buy-the-dip alerts work?", "acceptedAnswer": { "@type": "Answer", "text": "TickerTray checks daily candles after every refresh: price below the 52-week high by 10, 15 or 20 percent, an unusually large daily drop, RSI below 30, a close below the 200-day average, or your own price level. Each alert fires once and re-arms when the condition clears. Alerts arrive as desktop notifications and, optionally, as push messages on your phone through ntfy." } },
+    { "@type": "Question", "name": "How do the alerts work?", "acceptedAnswer": { "@type": "Answer", "text": "TickerTray checks daily candles after every refresh: price below the 52-week high by 10, 15 or 20 percent, an unusually large daily drop, RSI below 30, a close below the 200-day average, or your own price level. Each alert fires once and re-arms when the condition clears. Alerts arrive as desktop notifications and, optionally, as push messages on your phone through ntfy." } },
     { "@type": "Question", "name": "Does it work on Windows, macOS and Linux?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. TickerTray runs in the Windows system tray, the macOS menu bar and the Linux panel, with a 3 MB installer that uses the system web view." } },
     { "@type": "Question", "name": "Where is my data stored?", "acceptedAnswer": { "@type": "Answer", "text": "Only on your computer: your ticker list, settings, alert log and a local candle store that makes charts open instantly." } }
   ]
@@ -84,8 +84,8 @@
     <div class="hero__scrim"></div>
     <div class="container">
       <div>
-        <h1>Your ETFs, always in sight.</h1>
-        <p class="lead">Live candlestick charts on your desktop, and alerts when to buy.</p>
+        <h1>Live ETF charts on your desktop</h1>
+        <p class="lead">A small widget shows candlestick charts of your funds and alerts you when they move.</p>
         <div class="actions">
           <a id="dl" class="btn" href="https://github.com/tebjan/TickerTray/releases/latest"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8m0 0L4.5 6.5M8 10l3.5-3.5M3 13h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="dl-label">Download, free</span></a>
           <a class="ghost" href="https://github.com/tebjan/TickerTray">Source on GitHub</a>
@@ -98,23 +98,23 @@
   </section>
 
   <section class="tally container" aria-labelledby="tally-h">
-    <h2 id="tally-h">Small app, whole market.</h2>
+    <h2 id="tally-h">Free and open source</h2>
     <dl>
-      <div><dt>3<small> MB</small></dt><dd>installer, on the system web view</dd></div>
-      <div><dt>5</dt><dd>candle sizes, 15 minutes to a week</dd></div>
-      <div><dt>6</dt><dd>ranges, one day to five years</dd></div>
-      <div><dt>0</dt><dd>accounts, ads or trackers</dd></div>
+      <div><dt>3<small> MB</small></dt><dd>installer, because it uses the system’s web view</dd></div>
+      <div><dt>5</dt><dd>candle sizes from 15 minutes to one week</dd></div>
+      <div><dt>6</dt><dd>ranges from one day to five years</dd></div>
+      <div><dt>0</dt><dd>accounts to create; your data stays on your computer</dd></div>
     </dl>
   </section>
 
   <section class="moments" id="look" aria-labelledby="look-h">
     <div class="container">
       <div>
-        <h2 id="look-h">Quiet until you need it.</h2>
+        <h2 id="look-h">The widget and the desk</h2>
         <ul class="tour" role="tablist" aria-label="Views">
-          <li><button type="button" role="tab" aria-selected="true" data-view="rest">At rest<span class="line">Just your charts and the change.</span></button></li>
-          <li><button type="button" role="tab" aria-selected="false" data-view="open">Clicked<span class="line">Candle sizes above, time below.</span></button></li>
-          <li><button type="button" role="tab" aria-selected="false" data-view="desk">The desk<span class="line">Every chart full width, synced.</span></button></li>
+          <li><button type="button" role="tab" aria-selected="true" data-view="rest">Widget<span class="line">Each row shows a fund, its change and its candles.</span></button></li>
+          <li><button type="button" role="tab" aria-selected="false" data-view="open">Widget, clicked<span class="line">Click it to change the candle size and see the time axis.</span></button></li>
+          <li><button type="button" role="tab" aria-selected="false" data-view="desk">Chart desk<span class="line">One large chart per fund. Zoom and scroll move all of them together.</span></button></li>
         </ul>
       </div>
       <div class="glass pane" role="tabpanel">
@@ -126,9 +126,9 @@
   <section class="alarms" id="alerts" aria-labelledby="alerts-h">
     <div class="container">
       <div>
-        <h2 id="alerts-h">It tells you when to buy.</h2>
-        <p class="lead">Drawdown from the 52-week high, unusual drops, RSI oversold, your own price.</p>
-        <p class="via">On your desktop, and on your phone through <a href="https://ntfy.sh">ntfy</a>.</p>
+        <h2 id="alerts-h">Alerts</h2>
+        <p class="lead">Set alerts on price, daily moves, distance from the 52-week high or indicators. TickerTray checks them after every refresh, even with all windows closed.</p>
+        <p class="via">Alerts appear on your desktop, and on your phone if you use <a href="https://ntfy.sh">ntfy</a>.</p>
       </div>
       <div class="glass run">
         <table>
@@ -148,7 +148,7 @@
   <section class="get" id="get" aria-labelledby="get-h">
     <div class="container">
       <div>
-        <h2 id="get-h">Free for every desktop.</h2>
+        <h2 id="get-h">Download</h2>
         <ul class="platforms">
           <li><span><b>Windows</b><small>10 and 11, tray</small></span><a class="ghost" data-os="win" href="https://github.com/tebjan/TickerTray/releases/latest">Installer</a></li>
           <li><span><b>macOS</b><small>Menu bar, Intel and Apple silicon</small></span><a class="ghost" data-os="mac" href="https://github.com/tebjan/TickerTray/releases/latest">Disk image</a></li>

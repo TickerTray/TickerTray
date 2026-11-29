@@ -1,6 +1,6 @@
 # TickerTray
 
-> TickerTray is a free, open-source desktop app for Windows, macOS and Linux that keeps live candlestick charts of ETFs, stocks and indices in the system tray (menu bar on macOS): an always-on-top widget, a synced multi-chart desk, indicators and buy-the-dip alerts.
+> TickerTray is a free, open-source desktop app for Windows, macOS and Linux that keeps live candlestick charts of ETFs, stocks and indices in the system tray (menu bar on macOS): a desktop widget, a synced multi-chart desk, indicators and price alerts.
 
 - Website: https://tebjan.github.io/TickerTray/
 - Source code: https://github.com/tebjan/TickerTray
@@ -8,7 +8,7 @@
 
 ## What it does
 
-- Desktop widget: every tracked ticker as a live mini candlestick chart on one shared time axis; pin on top or hide in the tray.
+- Desktop widget: every tracked ticker as a live mini candlestick chart on one shared time axis; a normal window that can be pinned on top or hidden in the tray.
 - Chart desk: one full-width chart per ticker; timeframe, zoom, scroll and crosshair synced across charts, any chart can be unlinked.
 - Candle sizes 15 minutes, 1 hour, 4 hours, 1 day, 1 week; range presets 1D, 1W, 1M, 3M, 1Y, 5Y.
 - Indicators: SMA 50, SMA 200, Bollinger Bands, RSI(14), volume.
