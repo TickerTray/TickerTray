@@ -133,12 +133,7 @@
       const m = { inst, chart, card, linked: true, ind: {} };
       m.onHover = t => showCard(m, t);
       A.track(m);
-      card.querySelector('.link').onclick = ev => {
-        m.linked = !m.linked;
-        const b = ev.currentTarget; b.setAttribute('aria-pressed', String(m.linked)); card.dataset.linked = m.linked ? '1' : '0';
-        b.title = m.linked ? 'Linked: moves with the group' : 'Unlinked: moves alone; click to snap back';
-        if (m.linked) bus.snap(m);
-      };
+      card.querySelector('.link').onclick = () => { setLinked(m, !m.linked); syncLinkAll(); };
       card.querySelector('.bell').onclick = () => A.invoke('mark_read', { id: inst.id });
       card.querySelector('.max').onclick = () => { card.dataset.max = card.dataset.max === '1' ? '0' : '1'; };
       new ResizeObserver(() => oscHeight(m)).observe(card.querySelector('.c-chart'));
@@ -146,6 +141,7 @@
       return m;
     });
     if (!members.length) grid.innerHTML = '<p class="hint">No ETFs yet: open the settings (top left) and add some.</p>';
+    syncLinkAll();
   }
 
   async function loadAll() {
@@ -170,8 +166,25 @@
     if (tf !== candle) { candle = tf; A.press(tfEl, tf); loadAll(); } else applyRange();
   });
   for (const b of rangeEl.children) b.title = `${b.dataset.v} with ${A.RANGES[b.dataset.v][1]} candles`;
-  document.getElementById('d-linkall').onclick = () => {
-    for (const m of members) if (!m.linked) { m.linked = true; m.card.dataset.linked = '1'; m.card.querySelector('.link').setAttribute('aria-pressed', 'true'); bus.snap(m); }
+  // Link toggle: pressed while every chart is linked. Click: link all (each snaps to the group) or let every chart move alone.
+  function setLinked(m, on) {
+    m.linked = on;
+    m.card.dataset.linked = on ? '1' : '0';
+    const b = m.card.querySelector('.link');
+    b.setAttribute('aria-pressed', String(on));
+    b.title = on ? 'Linked: moves with the group' : 'Unlinked: moves alone; click to snap back';
+    if (on) bus.snap(m);
+  }
+  const linkAll = document.getElementById('d-linkall');
+  function syncLinkAll() {
+    const all = members.length > 0 && members.every(m => m.linked);
+    linkAll.setAttribute('aria-pressed', String(all));
+    linkAll.title = all ? 'Linked: all charts move together. Click to let each chart move alone' : 'Click to link all charts';
+  }
+  linkAll.onclick = () => {
+    const on = !members.every(m => m.linked);
+    for (const m of members) setLinked(m, on);
+    syncLinkAll();
   };
 
   // indicators: the kit's checkbox dropdown; the button shows only the count (owner: names are visual noise)

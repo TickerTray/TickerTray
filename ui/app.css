@@ -35,7 +35,8 @@ body.widget-page { margin: 0; overflow: hidden; background: var(--raised); }
 #panel-toggle[aria-pressed="true"] { background: var(--control-on); color: var(--on-control); }
 main { margin-inline: var(--space); padding: 0 0 var(--space); }
 .desk-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: .6rem; margin: 0 0 var(--space); position: sticky; top: 0; z-index: 5; padding-block: .4rem; background: var(--bg); }
-.desk-bar #d-linkall { margin-left: auto; --hb-action-size: 28px; }   /* same outer height as the compact segments and dropdown */
+.desk-bar #d-linkall { margin-left: auto; --hb-action-size: 28px; gap: .35rem; }   /* same outer height as the compact segments and dropdown */
+#d-linkall[aria-pressed="true"] { background: var(--control-on); color: var(--on-control); }   /* a toggle: pressed while all charts are linked */
 .desk-bar .ms-pop { width: 13rem; }
 .desk-bar details.ms > summary .ms-v { color: var(--quiet); font-variant-numeric: tabular-nums; }
 .grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space); }   /* one chart per row, full width */
