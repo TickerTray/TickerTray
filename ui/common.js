@@ -455,18 +455,13 @@
       if (offline) return;
       timer = setTimeout(async () => {
         busy(true);
-        let next = 0;
-        const worker = async () => {
-          while (next < toks.length) {
-            const k = next++;
-            let r;
-            try { const hits = await search(toks[k]); r = hits.length ? { hit: hits[0] } : null; } catch (e) { r = { error: String(e) }; }
-            if (my !== seq) return;
-            st.res[k] = r; render();
-          }
-        };
-        await Promise.all([worker(), worker()]);   // two at a time: the lookup services limit requests per minute
-        if (my === seq) busy(false);
+        // one call for the whole list: the core looks up all ISINs and WKNs in batches (the lookup service allows only a
+        // few requests a minute) and the rest one after another
+        let res;
+        try { res = (await invoke('search_list', { items: toks })).map(r => r.hit ? { hit: r.hit } : r.error ? { error: r.error } : null); }
+        catch (e) { res = toks.map(() => ({ error: String(e) })); }
+        if (my !== seq) return;
+        st.res = res; busy(false); render();
       }, 150);
     }
 
@@ -495,12 +490,17 @@
         if (input.value) { input.value = ''; query(); } else input.blur();
       }
     });
-    // a pasted list keeps its separators (a one-line field would join the lines); nothing is added by the paste itself
-    input.addEventListener('paste', e => {
+    // A pasted document (a broker export, a copied depot page or statement) becomes its ISINs, which name every holding
+    // exactly; a pasted list keeps its separators (a one-line field would join the lines). Nothing is added by the
+    // paste itself: the list shows what was found, with "Add all".
+    input.addEventListener('paste', async e => {
       const t = e.clipboardData?.getData('text') ?? '';
-      if (!/[\r\n\t]/.test(t.trim())) return;
+      if (!/[\r\n\t]/.test(t.trim()) && !/[A-Za-z]{2}[A-Za-z0-9]{9}\d/.test(t)) return;
       e.preventDefault();
-      input.setRangeText(t.split(/[\r\n\t]+/).map(s => s.trim()).filter(Boolean).join(', '), input.selectionStart, input.selectionEnd, 'end');
+      const [a, b] = [input.selectionStart, input.selectionEnd];
+      const isins = await invoke('isins_in', { text: t }).catch(() => []);
+      const text = isins.length ? isins.join(', ') : t.split(/[\r\n\t]+/).map(s => s.trim()).filter(Boolean).join(', ');
+      input.setRangeText(text, a, b, 'end');
       query();
     });
     listEl.addEventListener('pointerdown', e => { if (document.activeElement === input) e.preventDefault(); });   // keep the field focused

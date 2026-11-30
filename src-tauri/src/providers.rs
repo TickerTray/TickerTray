@@ -304,6 +304,39 @@ fn classify_one(t: &str) -> Input {
 }
 
 /// Classify the add field's text. Lines, commas, semicolons and tabs separate a pasted list.
+/// Every valid ISIN in a text (check digit verified), each once, in the order they appear. An ISIN is a run of exactly
+/// 12 letters and digits between other characters, so "ISIN: IE00B4L5Y983;" and "(IE00B4L5Y983)" count.
+pub fn find_isins(text: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for run in text.split(|c: char| !c.is_ascii_alphanumeric()) {
+        if run.len() != 12 {
+            continue;
+        }
+        let up = run.to_ascii_uppercase();
+        if isin_valid(&up) && !out.contains(&up) {
+            out.push(up);
+        }
+    }
+    out
+}
+
+/// The ISINs of a pasted document (a broker export, a copied depot page or statement), or nothing for a short list the
+/// user typed. A paste counts as a document when an ISIN sits inside a longer piece ("iShares Core MSCI World
+/// IE00B4L5Y983 12 Stk") or when most pieces are something else (dates, amounts, names in a CSV). Then only the ISINs
+/// are kept: they identify every holding exactly, and the rest would become searches for dates and amounts.
+pub fn isins_in_document(text: &str) -> Vec<String> {
+    let isins = find_isins(text);
+    if isins.is_empty() {
+        return isins;
+    }
+    let pieces: Vec<&str> = text.split(['\n', '\r', ',', ';', '\t']).map(str::trim).filter(|t| !t.is_empty()).collect();
+    let embedded = pieces.iter().any(|p| {
+        let compact: String = p.chars().filter(|c| !c.is_whitespace()).collect::<String>().to_ascii_uppercase();
+        !isin_valid(&compact) && !find_isins(p).is_empty()
+    });
+    if embedded || pieces.len() > 2 * isins.len() + 2 { isins } else { Vec::new() }
+}
+
 pub fn classify(raw: &str) -> Input {
     let tokens: Vec<&str> = raw.split(['\n', '\r', ',', ';', '\t']).map(str::trim).filter(|t| !t.is_empty()).collect();
     match tokens.len() {
@@ -817,43 +850,54 @@ async fn resolve(http: &reqwest::Client, input: &Input, figi: Option<anyhow::Res
 
 /// The add field's search: names, tickers, ISIN, WKN, links and pasted lists (section 3.1 of the tickers PRD).
 /// A list returns the best hit of every token that resolves, in the pasted order, without the row limit.
+/// The best hit for each item of a list, in order: Some(hit), None when nothing was found, or the error. Every ISIN
+/// and WKN of the list goes to OpenFIGI in batches of 10 (its limit without a key is about 25 requests a minute, so
+/// one request per ISIN would stall a portfolio); names and tickers go to the normal search one after another.
+pub async fn resolve_list(http: &reqwest::Client, items: &[Input]) -> Vec<anyhow::Result<Option<Hit>>> {
+    let ids: Vec<(&str, &str)> = items
+        .iter()
+        .filter_map(|i| match i {
+            Input::Isin(v) => Some(("ID_ISIN", v.as_str())),
+            Input::Wkn(v) => Some(("ID_WERTPAPIER", v.as_str())),
+            _ => None,
+        })
+        .collect();
+    let mut figi = if ids.is_empty() { Ok(Vec::new()) } else { openfigi(http, &ids).await };
+    let mut out = Vec::with_capacity(items.len());
+    let mut next_id = 0;
+    for item in items {
+        let rows = match item {
+            Input::Isin(_) | Input::Wkn(_) => {
+                let r = match &mut figi {
+                    Ok(all) => Ok(all.get_mut(next_id).map(std::mem::take).unwrap_or_default()),
+                    Err(e) => Err(anyhow::anyhow!("{e}")),
+                };
+                next_id += 1;
+                Some(r)
+            }
+            _ => None,
+        };
+        out.push(resolve(http, item, rows).await.map(|hits| hits.into_iter().next()));
+    }
+    out
+}
+
+/// One result per piece of a pasted list (see `resolve_list`), for the add field's list preview.
+pub async fn search_list(http: &reqwest::Client, pieces: &[String]) -> Vec<anyhow::Result<Option<Hit>>> {
+    let items: Vec<Input> = pieces.iter().map(|p| classify_one(p)).collect();
+    resolve_list(http, &items).await
+}
+
 pub async fn search(http: &reqwest::Client, q: &str) -> anyhow::Result<Vec<Hit>> {
     match classify(q) {
         Input::List(items) => {
-            // every ISIN and WKN of the list in one OpenFIGI call (10 jobs per request)
-            let ids: Vec<(&str, &str)> = items
-                .iter()
-                .filter_map(|i| match i {
-                    Input::Isin(v) => Some(("ID_ISIN", v.as_str())),
-                    Input::Wkn(v) => Some(("ID_WERTPAPIER", v.as_str())),
-                    _ => None,
-                })
-                .collect();
-            let mut figi = if ids.is_empty() { Ok(Vec::new()) } else { openfigi(http, &ids).await };
+            let results = resolve_list(http, &items).await;
             let mut out: Vec<Hit> = Vec::new();
-            let (mut tried, mut failed, mut last_err) = (0, 0, String::new());
-            let mut next_id = 0;
-            for item in &items {
-                let rows = match item {
-                    Input::Isin(_) | Input::Wkn(_) => {
-                        let r = match &mut figi {
-                            Ok(all) => Ok(all.get_mut(next_id).map(std::mem::take).unwrap_or_default()),
-                            Err(e) => Err(anyhow::anyhow!("{e}")),
-                        };
-                        next_id += 1;
-                        Some(r)
-                    }
-                    _ => None,
-                };
-                tried += 1;
-                match resolve(http, item, rows).await {
-                    Ok(hits) => {
-                        if let Some(h) = hits.into_iter().next() {
-                            if !out.iter().any(|o| o.symbol == h.symbol) {
-                                out.push(h);
-                            }
-                        }
-                    }
+            let (tried, mut failed, mut last_err) = (results.len(), 0, String::new());
+            for r in results {
+                match r {
+                    Ok(Some(h)) if !out.iter().any(|o| o.symbol == h.symbol) => out.push(h),
+                    Ok(_) => {}
                     Err(e) => {
                         failed += 1;
                         last_err = e.to_string();
@@ -944,6 +988,24 @@ pub fn chain(primary: &str, twelve_key: &str) -> Vec<Box<dyn Provider>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn isins_are_found_in_any_text() {
+        // a transaction export (semicolons, German decimals, one ISIN several times)
+        let csv = "Datum;Typ;ISIN;Name;Stück;Betrag\n2026-01-02;Kauf;IE00B4L5Y983;iShares Core MSCI World;10;1.234,50\n\
+                   2026-01-03;Kauf;IE00BKM4GZ66;iShares Core MSCI EM IMI;5;180,20\n2026-02-01;Sparplan;IE00B4L5Y983;iShares Core MSCI World;1;123,00";
+        assert_eq!(isins_in_document(csv), ["IE00B4L5Y983", "IE00BKM4GZ66"]);
+        // a copied depot page: the ISIN inside a line of words and numbers
+        let page = "iShares Core MSCI World UCITS ETF\nISIN IE00B4L5Y983 · 12 Stk · 1.512,40 €\nApple Inc. (US0378331005) 3 Stk";
+        assert_eq!(isins_in_document(page), ["IE00B4L5Y983", "US0378331005"]);
+        // a short list typed by hand stays a list: names and tickers next to an ISIN are searched as before
+        assert!(isins_in_document("IE00B4L5Y983, Apple").is_empty());
+        assert!(isins_in_document("IE00B4L5Y983\nIE00BKM4GZ66").is_empty());
+        assert!(isins_in_document("Apple, Microsoft").is_empty());
+        // only real ISINs: a wrong check digit, a longer run and a 12-character word do not count; case does not matter
+        assert!(find_isins("IE00B4L5Y984 XIE00B4L5Y983 ABCDEFGHIJKL").is_empty());
+        assert_eq!(find_isins("isin: ie00b4l5y983"), ["IE00B4L5Y983"]);
+    }
 
     #[test]
     fn placeholder_after_the_close_is_dropped() {

@@ -20,7 +20,7 @@ TickerTray keeps a small widget with a live candlestick chart for each of your t
 
 - Widget with a live mini chart per ticker, pinned on top only if you want it
 - Chart desk with linked charts, candles from 5 minutes to 1 week, SMA, Bollinger Bands, RSI and volume
-- Any symbol Yahoo Finance knows: ETFs, stocks, indices, crypto. Search by name, ticker, ISIN, WKN or a pasted link
+- Any symbol Yahoo Finance knows: ETFs, stocks, indices, crypto. Search by name, ticker, ISIN, WKN or a pasted link, or paste a broker export or depot page and add every holding at once
 - A few calm alerts a year per ticker, on the desktop and on your phone after scanning one QR code
 - About 120 MB of memory with the widget open and 4 MB while it sits in the tray (Windows 11)
 - Light and dark theme, following the system or your choice

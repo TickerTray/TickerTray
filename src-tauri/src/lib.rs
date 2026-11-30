@@ -313,6 +313,31 @@ async fn search(core: State<'_, Core>, query: String) -> Result<Vec<providers::H
     providers::search(&core.http, &query).await.map_err(|e| e.to_string())
 }
 
+/// The ISINs of a pasted document (broker export, copied depot page or statement); empty for a short typed list.
+#[tauri::command]
+fn isins_in(text: String) -> Vec<String> {
+    providers::isins_in_document(&text)
+}
+
+#[derive(Serialize)]
+struct ListHit {
+    hit: Option<providers::Hit>,
+    error: Option<String>,
+}
+
+/// One result per piece of a pasted list, in order, with all ISINs and WKNs looked up in batches.
+#[tauri::command]
+async fn search_list(core: State<'_, Core>, items: Vec<String>) -> Result<Vec<ListHit>, String> {
+    Ok(providers::search_list(&core.http, &items)
+        .await
+        .into_iter()
+        .map(|r| match r {
+            Ok(hit) => ListHit { hit, error: None },
+            Err(e) => ListHit { hit: None, error: Some(e.to_string()) },
+        })
+        .collect())
+}
+
 /// Bars and indicators of one instrument from the store, at once. `window` names the asking window for the refresh plan.
 #[tauri::command]
 fn get_series(core: State<'_, Core>, id: String, candle: String, window: Option<String>) -> Result<SeriesOut, String> {
@@ -1033,6 +1058,8 @@ pub fn run() {
             phone_unlink,
             export_settings,
             import_settings,
+            isins_in,
+            search_list,
             win_pin,
             win_hide,
             open_desk,
