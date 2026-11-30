@@ -8,7 +8,7 @@ name: pages
 on:
   push:
     branches: [main]
-    paths: ["site/**", ".github/workflows/pages.yml"]
+    paths: ["site/**", "README.md", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -26,6 +26,13 @@ jobs:
       - uses: actions/checkout@v4
       - name: Leave out the design tool's working files
         run: rm -rf site/.hallmark
+      # llms-full.txt is llms.txt plus the README from its feature list on (lines that start with HTML, the images,
+      # are left out), so the long version for AI crawlers never drifts from the two sources
+      - name: Build llms-full.txt
+        run: |
+          { cat site/llms.txt; printf '\n\n# README\n\n'; sed -n '/^## Features/,$p' README.md | grep -v '^[[:space:]]*<' | grep -v '^!\['; } > site/llms-full.txt
+      - name: Date the sitemap with the last change
+        run: sed -i "s|<lastmod>.*</lastmod>|<lastmod>$(git log -1 --format=%cs)</lastmod>|" site/sitemap.xml
       - uses: peaceiris/actions-gh-pages@v4
         with:
           deploy_key: ${{ secrets.SITE_DEPLOY_KEY }}

@@ -4,21 +4,34 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="color-scheme" content="dark light">
-<title>TickerTray: live stock and ETF charts in your system tray (free, Windows, macOS, Linux)</title>
-<meta name="description" content="TickerTray is a free, open-source desktop app that keeps live candlestick charts of your ETFs, stocks and indices in a small widget and the system tray: synced multi-chart desk, RSI and moving averages, and price alerts. Windows, macOS, Linux.">
-<meta name="keywords" content="stock ticker app, ETF tracker, system tray stock ticker, menu bar stock app, desktop stock widget, live stock charts, candlestick chart app, MSCI World tracker, stock price alert, ETF alert, free stock tracker Windows, stock widget macOS, stock ticker Linux">
+<title>TickerTray: free stock ticker and ETF widget for your desktop</title>
+<meta name="description" content="Free, open-source stock and ETF ticker for the system tray: live candlestick charts in a desktop widget, synced charts and price alerts. Windows, macOS, Linux.">
+<meta name="keywords" content="stock ticker app, ETF tracker, desktop stock widget, system tray stock ticker, menu bar stock app, stock ticker Windows 11, live stock charts, candlestick chart app, MSCI World tracker, ETF watchlist, stock price alert, ETF alert, free stock tracker, open source stock ticker, stock widget macOS, stock ticker Linux">
+<meta name="author" content="Tebjan Halm">
+<meta name="robots" content="index, follow, max-image-preview:large">
 <link rel="canonical" href="https://tickertray.github.io/">
 <link rel="icon" type="image/svg+xml" href="favicon.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="site.webmanifest">
+<meta name="theme-color" media="(prefers-color-scheme: dark)" content="#15171c">
+<meta name="theme-color" media="(prefers-color-scheme: light)" content="#f5f2ec">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="TickerTray">
-<meta property="og:title" content="TickerTray: live stock and ETF charts in your system tray">
-<meta property="og:description" content="Free desktop widget with live candlestick charts, synced multi-chart desk, indicators and price alerts. Windows, macOS, Linux.">
+<meta property="og:locale" content="en_US">
+<meta property="og:title" content="TickerTray: live ETF and stock charts on your desktop">
+<meta property="og:description" content="Free and open source: a desktop widget with live candlestick charts, synced charts and calm price alerts. Windows, macOS and Linux.">
 <meta property="og:url" content="https://tickertray.github.io/">
-<meta property="og:image" content="https://tickertray.github.io/img/desk-dark.png">
+<meta property="og:image" content="https://tickertray.github.io/img/og.jpg">
+<meta property="og:image:type" content="image/jpeg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="TickerTray: the chart desk with synced candlestick charts and the widget with four tickers">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:title" content="TickerTray: live stock and ETF charts in your system tray">
-<meta name="twitter:description" content="Free desktop widget with live candlestick charts, synced charts, indicators and price alerts.">
-<meta name="twitter:image" content="https://tickertray.github.io/img/desk-dark.png">
+<meta name="twitter:title" content="TickerTray: live ETF and stock charts on your desktop">
+<meta name="twitter:description" content="Free and open source: a desktop widget with live candlestick charts, synced charts and calm price alerts. Windows, macOS and Linux.">
+<meta name="twitter:image" content="https://tickertray.github.io/img/og.jpg">
+<meta name="twitter:image:alt" content="TickerTray: the chart desk with synced candlestick charts and the widget with four tickers">
 <script type="application/ld+json">
 {
   "@context": "https://schema.org",
@@ -29,8 +42,11 @@
   "description": "Live candlestick charts of ETFs, stocks and indices in a desktop widget and the system tray: synced multi-chart desk, indicators (SMA, Bollinger Bands, RSI, volume) and price alerts with desktop and phone notifications.",
   "url": "https://tickertray.github.io/",
   "downloadUrl": "https://github.com/TickerTray/TickerTray/releases",
-  "image": "https://tickertray.github.io/img/desk-dark.png",
-  "screenshot": ["https://tickertray.github.io/img/widget-rest-dark.png", "https://tickertray.github.io/img/desk-dark.png", "https://tickertray.github.io/img/desk-light.png"],
+  "applicationSubCategory": "Stock ticker and ETF tracker",
+  "isAccessibleForFree": true,
+  "featureList": ["Desktop widget with a live candlestick chart per ticker", "Chart desk with synced charts, candles from 5 minutes to 1 week", "SMA 50, SMA 200, Bollinger Bands, RSI and volume", "Search by name, ticker, ISIN, WKN or link", "Price alerts on the desktop and the phone", "Light and dark theme"],
+  "image": "https://tickertray.github.io/img/og.jpg",
+  "screenshot": ["https://tickertray.github.io/img/desk-dark.png", "https://tickertray.github.io/img/desk-light.png", "https://tickertray.github.io/img/widget-rest-dark.png", "https://tickertray.github.io/img/widget-rest-light.png"],
   "fileSize": "3MB",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
   "author": { "@type": "Person", "name": "Tebjan Halm", "url": "https://github.com/tebjan" },
@@ -43,11 +59,13 @@
   "@context": "https://schema.org",
   "@type": "FAQPage",
   "mainEntity": [
-    { "@type": "Question", "name": "Is TickerTray free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. TickerTray is free and open source, with no account, no ads and no tracking." } },
-    { "@type": "Question", "name": "Which stocks and ETFs can I track?", "acceptedAnswer": { "@type": "Answer", "text": "Any symbol from any exchange: ETFs such as MSCI World, Emerging Markets, S&P 500 and STOXX Europe 600, stocks, indices, gold, Bitcoin and other crypto. Search by name, ticker or ISIN." } },
-    { "@type": "Question", "name": "Are the prices real-time?", "acceptedAnswer": { "@type": "Answer", "text": "Prices come from Yahoo Finance and can be delayed by a few minutes depending on the exchange. TickerTray refreshes as often as the candle size needs, from every minute for 15-minute candles to hourly for weekly candles, and pauses outside trading hours." } },
-    { "@type": "Question", "name": "How do the alerts work?", "acceptedAnswer": { "@type": "Answer", "text": "TickerTray checks daily prices after every refresh and tells you, in plain words, when a ticker falls far below its high (the levels widen for volatile tickers such as Bitcoin), when it gets back to its old high, when it has an unusually big day up or down, or when it reaches a price you set. That is about 4 to 7 alerts per ticker per year. Several alerts on one day arrive as one notification, on the desktop and, optionally, on your phone through ntfy." } },
-    { "@type": "Question", "name": "Does it work on Windows, macOS and Linux?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. TickerTray runs in the Windows system tray, the macOS menu bar and the Linux panel, with a 3 MB installer that uses the OS's native web renderer." } },
+    { "@type": "Question", "name": "Is TickerTray free?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. TickerTray is free and open source under the Apache 2.0 license, with no account, no ads and no tracking." } },
+    { "@type": "Question", "name": "Which stocks and ETFs can I track?", "acceptedAnswer": { "@type": "Answer", "text": "Any symbol Yahoo Finance knows, from any exchange: ETFs such as MSCI World, Emerging Markets, S&P 500 and STOXX Europe 600, stocks, indices, gold, Bitcoin and other crypto. Search by name, ticker, ISIN or WKN, or paste a link from a finance site." } },
+    { "@type": "Question", "name": "Are the prices real time?", "acceptedAnswer": { "@type": "Answer", "text": "Prices come from Yahoo Finance and can be delayed by a few minutes, depending on the exchange. TickerTray refreshes as often as the candle size needs and pauses outside each market's trading hours." } },
+    { "@type": "Question", "name": "How do the alerts work?", "acceptedAnswer": { "@type": "Answer", "text": "TickerTray checks daily prices after every refresh and tells you, in plain words, when a ticker falls far below its high (the levels widen for volatile tickers such as Bitcoin), when it gets back to its old high, when it has an unusually big day up or down, or when it reaches a price you set. That is about 4 to 7 alerts per ticker per year. Several alerts on one day arrive as one notification." } },
+    { "@type": "Question", "name": "Can alerts reach my phone?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. Click Link phone in the settings and scan the QR code with your phone. Alerts then arrive through the free ntfy app, with no account." } },
+    { "@type": "Question", "name": "Does it work on Windows, macOS and Linux?", "acceptedAnswer": { "@type": "Answer", "text": "Yes. TickerTray runs in the Windows system tray, the macOS menu bar and the Linux panel. It uses the system's own web renderer, so the Windows installer is only 3 MB." } },
+    { "@type": "Question", "name": "Does it slow down my computer?", "acceptedAnswer": { "@type": "Answer", "text": "No. Hidden in the tray it uses about 4 MB of memory, with the widget open about 120 MB, and it downloads only the bars it does not have yet." } },
     { "@type": "Question", "name": "Where is my data stored?", "acceptedAnswer": { "@type": "Answer", "text": "Only on your computer: your ticker list, settings, alert log and a local candle store that makes charts open instantly." } }
   ]
 }
@@ -68,7 +86,7 @@
 <header class="slab">
   <div class="container">
     <a class="mark" href="./"><img src="favicon.svg" alt="" width="28" height="28">TickerTray</a>
-    <nav aria-label="Page"><a href="#look">The app</a><a href="#alerts">Alerts</a><a href="#get">Download</a><a href="https://github.com/TickerTray/TickerTray">GitHub</a></nav>
+    <nav aria-label="Page"><a href="#look">The app</a><a href="#alerts">Alerts</a><a href="#get">Download</a><a href="#questions">Questions</a><a href="https://github.com/TickerTray/TickerTray">GitHub</a></nav>
     <div class="modes" role="group" aria-label="Colour mode">
       <button type="button" data-set="light" aria-label="Light"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1v1.6M8 13.4V15M1 8h1.6M13.4 8H15M3 3l1.1 1.1M11.9 11.9 13 13M3 13l1.1-1.1M11.9 4.1 13 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
       <button type="button" data-set="system" aria-label="System"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 14h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
@@ -79,7 +97,7 @@
 
 <main>
   <section class="hero">
-    <div class="hero__photo"><img src="img/vallee-brouillard-1920.jpg" alt="" width="1920" height="1280"></div>
+    <div class="hero__photo"><img src="img/vallee-brouillard-1920.jpg" srcset="img/vallee-brouillard-960.jpg 960w, img/vallee-brouillard-1280.jpg 1280w, img/vallee-brouillard-1920.jpg 1920w" sizes="100vw" alt="" width="1920" height="1254" fetchpriority="high"></div>
     <div class="hero__scrim"></div>
     <div class="container">
       <div>
@@ -119,7 +137,7 @@
         </div>
       </div>
       <div class="glass pane" role="tabpanel">
-        <div data-slot="tour" data-alt="One view of TickerTray" data-fit="cover"><img class="for-dark" src="img/desk-dark.png" alt="The chart desk with synced candlestick charts" width="2880" height="1800"><img class="for-light" src="img/desk-light.png" alt="The chart desk with synced candlestick charts" width="2880" height="1800"></div>
+        <div data-slot="tour" data-alt="One view of TickerTray" data-fit="cover"><img class="for-dark" src="img/desk-dark.png" srcset="img/desk-dark-1440.png 1440w, img/desk-dark.png 2880w" sizes="(max-width: 60rem) 100vw, 58vw" alt="The chart desk with synced candlestick charts" width="2880" height="1800" loading="lazy"><img class="for-light" src="img/desk-light.png" srcset="img/desk-light-1440.png 1440w, img/desk-light.png 2880w" sizes="(max-width: 60rem) 100vw, 58vw" alt="The chart desk with synced candlestick charts" width="2880" height="1800" loading="lazy"></div>
       </div>
     </div>
   </section>
@@ -161,6 +179,22 @@
       </figure>
     </div>
   </section>
+
+  <section class="faq" id="questions" aria-labelledby="faq-h">
+    <div class="container">
+      <h2 id="faq-h">Questions</h2>
+      <div class="faq__list">
+        <details><summary>Is TickerTray free?</summary><p>Yes. TickerTray is free and open source under the Apache 2.0 license, with no account, no ads and no tracking.</p></details>
+        <details><summary>Which stocks and ETFs can I track?</summary><p>Any symbol Yahoo Finance knows, from any exchange: ETFs such as MSCI World, Emerging Markets, S&amp;P 500 and STOXX Europe 600, stocks, indices, gold, Bitcoin and other crypto. Search by name, ticker, ISIN or WKN, or paste a link from a finance site.</p></details>
+        <details><summary>Are the prices real time?</summary><p>Prices come from Yahoo Finance and can be delayed by a few minutes, depending on the exchange. TickerTray refreshes as often as the candle size needs and pauses outside each market's trading hours.</p></details>
+        <details><summary>How do the alerts work?</summary><p>TickerTray checks daily prices after every refresh and tells you, in plain words, when a ticker falls far below its high (the levels widen for volatile tickers such as Bitcoin), when it gets back to its old high, when it has an unusually big day up or down, or when it reaches a price you set. That is about 4 to 7 alerts per ticker per year. Several alerts on one day arrive as one notification.</p></details>
+        <details><summary>Can alerts reach my phone?</summary><p>Yes. Click Link phone in the settings and scan the QR code with your phone. Alerts then arrive through the free ntfy app, with no account.</p></details>
+        <details><summary>Does it work on Windows, macOS and Linux?</summary><p>Yes. TickerTray runs in the Windows system tray, the macOS menu bar and the Linux panel. It uses the system's own web renderer, so the Windows installer is only 3 MB.</p></details>
+        <details><summary>Does it slow down my computer?</summary><p>No. Hidden in the tray it uses about 4 MB of memory, with the widget open about 120 MB, and it downloads only the bars it does not have yet.</p></details>
+        <details><summary>Where is my data stored?</summary><p>Only on your computer: your ticker list, settings, alert log and a local candle store that makes charts open instantly.</p></details>
+      </div>
+    </div>
+  </section>
 </main>
 
 <footer class="colophon">
@@ -188,7 +222,12 @@ document.querySelectorAll('.tour button').forEach(b => b.addEventListener('click
   const slot = document.querySelector('[data-slot="tour"]');
   slot.dataset.fit = fit;
   slot.querySelectorAll(':scope > img').forEach(o => o.remove());
-  for (const m of ['light', 'dark']) { const im = new Image(); im.className = `for-${m}`; im.src = `img/${name}-${m}.png`; im.alt = alt; slot.prepend(im); }
+  for (const m of ['light', 'dark']) {
+    const im = new Image(); im.className = `for-${m}`; im.alt = alt;
+    // the desk has a half-size variant for phones and narrow windows
+    if (name === 'desk') { im.sizes = '(max-width: 60rem) 100vw, 58vw'; im.srcset = `img/desk-${m}-1440.png 1440w, img/desk-${m}.png 2880w`; }
+    im.src = `img/${name}-${m}.png`; slot.prepend(im);
+  }
 }));
 
 // screenshot colours: the tour pane follows the page mode until a visitor picks Dark or Light there
