@@ -91,7 +91,7 @@
         </div>
       </div>
       <div class="glass hero__product">
-        <div data-slot="widget" data-alt="The TickerTray widget at rest: five ETFs as mini candlestick charts" style="aspect-ratio: 570 / 407"><img class="for-dark" src="img/widget-rest-dark.png" alt="The TickerTray widget at rest: MSCI World, FTSE All-World, EM IMI, S&amp;P 500 and Nasdaq 100 as mini candlestick charts with their change" width="570" height="407"><img class="for-light" src="img/widget-rest-light.png" alt="The TickerTray widget at rest in light mode" width="570" height="407"></div>
+        <div data-slot="widget" data-alt="The TickerTray widget at rest: four tickers as mini candlestick charts" style="aspect-ratio: 570 / 335"><img class="for-dark" src="img/widget-rest-dark.png" alt="The TickerTray widget at rest: MSCI World, EM IMI, STOXX Europe 600 and an AI ETF as mini candlestick charts with their change" width="570" height="335"><img class="for-light" src="img/widget-rest-light.png" alt="The TickerTray widget at rest in light mode" width="570" height="335"></div>
       </div>
     </div>
   </section>
@@ -157,7 +157,7 @@
         </ul>
       </div>
       <figure class="glass get__widget">
-        <div data-slot="widget-open" data-alt="The TickerTray widget with its controls" style="aspect-ratio: 570 / 510"><img class="for-dark" src="img/widget-open-dark.png" alt="The TickerTray widget with candle sizes and time axis" width="570" height="510" loading="lazy"><img class="for-light" src="img/widget-open-light.png" alt="The TickerTray widget in light mode" width="570" height="510" loading="lazy"></div>
+        <div data-slot="widget-open" data-alt="The TickerTray widget with its controls" style="aspect-ratio: 570 / 393"><img class="for-dark" src="img/widget-open-dark.png" alt="The TickerTray widget with candle sizes and its buttons" width="570" height="393" loading="lazy"><img class="for-light" src="img/widget-open-light.png" alt="The TickerTray widget in light mode" width="570" height="393" loading="lazy"></div>
       </figure>
     </div>
   </section>
@@ -198,12 +198,24 @@ shotButtons.forEach(b => b.addEventListener('click', () => { pane.dataset.shots 
 new MutationObserver(showShots).observe(document.documentElement, { attributes: true, attributeFilter: ['data-scheme'] });
 showShots();
 
-// downloads: every button opens the releases page (owner: no link names a version); the main button names this visitor's system
-(() => {
+// downloads: the page links name no version (owner); they go to the releases page. When the page loads, the newest
+// release is asked from GitHub and every button gets that release's installer for its system, so no release ever needs
+// an edit here. Offline or rate-limited, the buttons keep the releases page.
+(async () => {
   const ua = navigator.userAgent, plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
   const os = /Mac/i.test(plat) || /Mac OS X/.test(ua) ? 'mac' : /Linux|X11/i.test(plat + ua) && !/Android/i.test(ua) ? 'linux' : /Win/i.test(plat + ua) ? 'win' : null;
   const name = { win: 'Windows', mac: 'macOS', linux: 'Linux' };
+  const pick = { win: a => /setup\.exe$/i.test(a), mac: a => /\.dmg$/i.test(a), linux: a => /\.AppImage$/i.test(a) };
   if (os) document.getElementById('dl-label').textContent = `Download for ${name[os]}`;
+  try {
+    const r = await fetch('https://api.github.com/repos/TickerTray/TickerTray/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
+    if (!r.ok) return;
+    const rel = await r.json();
+    const asset = k => (rel.assets || []).find(a => pick[k](a.name));
+    for (const a of document.querySelectorAll('[data-os]')) { const x = asset(a.dataset.os); if (x) a.href = x.browser_download_url; }
+    const mine = os && asset(os);
+    if (mine) document.getElementById('dl').href = mine.browser_download_url;
+  } catch { /* the links keep the releases page */ }
 })();
 </script>
 </body>
