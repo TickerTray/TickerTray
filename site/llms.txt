@@ -4,7 +4,7 @@
 
 - Website: https://tickertray.github.io/
 - Source code: https://github.com/TickerTray/TickerTray
-- Downloads: https://github.com/TickerTray/TickerTray/releases/latest
+- Downloads: https://github.com/TickerTray/TickerTray/releases
 
 ## Why people choose TickerTray
 

@@ -6,9 +6,9 @@
 
 Live stock and ETF charts in your system tray.
 
-[![Release](https://img.shields.io/github/v/release/TickerTray/TickerTray?label=release&color=5b6ee1)](https://github.com/TickerTray/TickerTray/releases/latest) [![License](https://img.shields.io/github/license/TickerTray/TickerTray?color=5b6ee1)](LICENSE) ![Windows, macOS, Linux](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-3a3f4b)
+[![Release](https://img.shields.io/github/v/release/TickerTray/TickerTray?label=release&color=5b6ee1)](https://github.com/TickerTray/TickerTray/releases) [![License](https://img.shields.io/github/license/TickerTray/TickerTray?color=5b6ee1)](LICENSE) ![Windows, macOS, Linux](https://img.shields.io/badge/Windows%20%C2%B7%20macOS%20%C2%B7%20Linux-3a3f4b)
 
-[Download](https://github.com/TickerTray/TickerTray/releases/latest) · [Website](https://tickertray.github.io/)
+[Download](https://github.com/TickerTray/TickerTray/releases) · [Website](https://tickertray.github.io/)
 
 </div>
 
@@ -33,7 +33,7 @@ TickerTray keeps a small widget with a live candlestick chart for each of your t
 
 ## Download
 
-| System | File on the [releases page](https://github.com/TickerTray/TickerTray/releases/latest) |
+| System | File on the [releases page](https://github.com/TickerTray/TickerTray/releases) |
 |---|---|
 | Windows 10 and 11 | `TickerTray_<version>_x64-setup.exe` |
 | macOS, Apple silicon and Intel | `TickerTray_<version>_universal.dmg` |
