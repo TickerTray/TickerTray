@@ -83,7 +83,7 @@
   /** One row, appended to the rows card. */
   function makeRow(inst) {
     const row = document.createElement('div'); row.className = 'w-row';
-    row.innerHTML = `<div class="w-meta" title="${A.esc(inst.full)}: open in the chart desk"><span class="w-name"></span><span class="w-ch"></span></div><div class="w-chart"></div>`;
+    row.innerHTML = `<div class="w-meta"><span class="w-name"></span><span class="w-ch"></span></div><div class="w-chart"></div>`;
     rowsEl.append(row);
     const chart = A.LWC.createChart(row.querySelector('.w-chart'), A.chartOptions(true));
     const m = { inst, chart, row, linked: true };
@@ -120,7 +120,7 @@
     const fresh = [];
     members = settings.instruments.map(inst => {
       let m = byId.get(inst.id);
-      if (m) { m.inst = inst; m.row.querySelector('.w-meta').title = `${inst.full}: open in the chart desk`; marks(m); }
+      if (m) { m.inst = inst; marks(m); }
       else { m = makeRow(inst); m.snapIn = true; fresh.push(m); }
       return m;
     });
@@ -170,9 +170,8 @@
     A.invoke('save_settings', { settings });
     await loadAll();
   });
-  for (const b of document.getElementById('w-tf').children) b.title = `${b.dataset.v} candles`;
   const pin = document.getElementById('w-pin');
-  const showPin = () => { pin.setAttribute('aria-pressed', String(settings.widget_pinned)); pin.title = settings.widget_pinned ? 'Pinned: always on top' : 'Pin on top'; };
+  const showPin = () => { pin.setAttribute('aria-pressed', String(settings.widget_pinned)); pin.title = 'Pin on top'; };
   pin.onclick = () => A.invoke('win_pin', { on: !settings.widget_pinned });
   document.getElementById('w-desk').onclick = () => A.invoke('open_desk', { id: null });
   document.getElementById('w-hide').onclick = () => A.invoke('win_hide');

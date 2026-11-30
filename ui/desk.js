@@ -18,7 +18,7 @@
     const last = out.bars.at(-1).c;
     m.card.querySelector('.c-px').textContent = A.money(last, out.currency);
     const el = m.card.querySelector('.c-ch');
-    if (out.prev_close) { const ch = (last / out.prev_close - 1) * 100; el.textContent = A.pct(ch); el.className = 'c-ch ' + (ch >= 0 ? 'up' : 'down'); el.title = 'Change since the previous close'; }
+    if (out.prev_close) { const ch = (last / out.prev_close - 1) * 100; el.textContent = A.pct(ch); el.className = 'c-ch ' + (ch >= 0 ? 'up' : 'down'); }
     const b = t && m.byTime?.get(t);
     const id = m.card.querySelector('.c-id');
     if (b) id.textContent = `O ${A.num(b.open)}  H ${A.num(b.high)}  L ${A.num(b.low)}  C ${A.num(b.close)}`;
@@ -28,7 +28,7 @@
   function bell(m) {
     const b = m.card.querySelector('.bell'), mine = (m.out?.alarms || []);
     b.dataset.armed = unread.has(m.inst.id) ? '1' : '0';
-    b.title = mine.length ? 'Last alert: ' + mine.at(-1).text + (unread.has(m.inst.id) ? ' (click: mark read)' : '') : 'No alerts yet';
+    b.title = mine.length ? mine.at(-1).text : '';
   }
 
   const lineOpts = (c, extra) => ({ color: c, lineWidth: 1, priceLineVisible: false, lastValueVisible: false, crosshairMarkerVisible: false, ...extra });
@@ -141,15 +141,14 @@
     if (g === gen && !m.dead) draw(m, again);
   }
 
-  const idTitle = inst => `${inst.full}${inst.isin ? ' · ' + inst.isin : ''} · ${inst.yahoo}`;
   const EMPTY = '<p class="hint">No tickers yet. Add them in the settings (top left).</p>';
 
   /** One chart card, appended to the grid. */
   function makeMember(inst) {
     const card = document.createElement('article'); card.className = 'card'; card.dataset.linked = '1'; card.dataset.id = inst.id;
-    card.innerHTML = `<div class="c-head"><span class="c-name">${A.esc(inst.name)}</span><span class="c-id" title="${A.esc(idTitle(inst))}"></span>
+    card.innerHTML = `<div class="c-head"><span class="c-name">${A.esc(inst.name)}</span><span class="c-id"></span>
       <span class="hb-badge unlinked-tag">unlinked</span><span class="c-px"></span><span class="c-ch"></span>
-      <span class="c-tools"><button class="hb-action hb-action--secondary hb-action--small hb-action--icon link" type="button" aria-pressed="true" aria-label="Linked to the group" title="Linked: moves with the group">${A.ICON.link}</button>
+      <span class="c-tools"><button class="hb-action hb-action--secondary hb-action--small hb-action--icon link" type="button" aria-pressed="true" aria-label="Linked to the group" title="Linked">${A.ICON.link}</button>
       <button class="hb-action hb-action--secondary hb-action--small hb-action--icon bell" type="button" data-armed="0" aria-label="Alerts">${A.ICON.bell}</button>
       <button class="hb-action hb-action--secondary hb-action--small hb-action--icon max" type="button" aria-label="Taller" title="Taller">${A.ICON.max}</button></span></div>
       <div class="c-chart"></div>`;
@@ -192,7 +191,6 @@
         m.inst = inst;   // the core may have filled in the currency or the market
         const nm = m.card.querySelector('.c-name');
         if (nm.textContent !== inst.name) nm.textContent = inst.name;
-        m.card.querySelector('.c-id').title = idTitle(inst);
       } else { m = makeMember(inst); m.snapIn = true; fresh.push(m); }
       return m;
     });
@@ -220,29 +218,24 @@
     if (A.RANGES[range][0] > A.CAP[v]) { range = Object.keys(A.RANGES).filter(r => A.RANGES[r][0] <= A.CAP[v]).at(-1); A.press(rangeEl, range); }
     loadAll();
   });
-  const capName = d => d === Infinity ? 'all history' : d >= 1830 ? 'up to 5 years' : d >= 365 ? 'up to 1 year' : 'up to 1 month';
-  for (const b of tfEl.children) b.title = `${b.dataset.v} candles: ${capName(A.CAP[b.dataset.v])}`;
   A.seg(rangeEl, Object.keys(A.RANGES), range, v => {
     range = v;
     const tf = A.RANGES[v][1];
     if (tf !== candle) { candle = tf; A.press(tfEl, tf); loadAll(); } else applyRange();
   });
-  for (const b of rangeEl.children) b.title = `${b.dataset.v} with ${A.RANGES[b.dataset.v][1]} candles`;
   // Link toggle: pressed while every chart is linked. Click: link all (each snaps to the group) or let every chart move alone.
   function setLinked(m, on) {
     m.linked = on;
     m.card.dataset.linked = on ? '1' : '0';
     const b = m.card.querySelector('.link');
     b.setAttribute('aria-pressed', String(on));
-    b.title = on ? 'Linked: moves with the group' : 'Unlinked: moves alone; click to snap back';
+    b.title = on ? 'Linked' : 'Unlinked';
     if (on) bus.snap(m);
   }
   const linkAll = document.getElementById('d-linkall');
   function syncLinkAll() {
     const all = members.length > 0 && members.every(m => m.linked);
-    linkAll.setAttribute('aria-pressed', String(all));
-    linkAll.title = all ? 'Linked: all charts move together. Click to let each chart move alone' : 'Click to link all charts';
-  }
+    linkAll.setAttribute('aria-pressed', String(all));  }
   linkAll.onclick = () => {
     const on = !members.every(m => m.linked);
     for (const m of members) setLinked(m, on);
@@ -262,7 +255,6 @@
   function indSummary() {
     const on = settings.indicators;
     indEl.querySelector('.ms-v').textContent = on.length || '';
-    indEl.title = on.join(', ') || 'No indicators';   // no highlighted state: only the count (owner)
   }
   for (const k of IND) {
     const l = document.createElement('label');
@@ -318,15 +310,14 @@
     const kept = li0 ? { id: li0.dataset.id, sel: ['pm-below', 'pm-above', 'undo', 'rm'].find(c => act.classList.contains(c)), value: act.value, s: act.selectionStart, e: act.selectionEnd } : null;
     const priceField = (e, side, label) => {
       const v = settings.alarms.levels[e.id]?.[side];
-      return `<input class="hb-field pm-level pm-${side}" type="text" inputmode="decimal" data-side="${side}" aria-label="${label} price for ${A.esc(e.name)}" title="${label}: alert when the price reaches it"
-        placeholder="${label}${e.currency ? ', ' + A.esc(e.currency) : ''}" value="${v != null ? A.num(v) : ''}">`;
+      return `<input class="hb-field pm-level pm-${side}" type="text" inputmode="decimal" data-side="${side}" aria-label="${label} price for ${A.esc(e.name)}"        placeholder="${label}${e.currency ? ', ' + A.esc(e.currency) : ''}" value="${v != null ? A.num(v) : ''}">`;
     };
     const items = settings.instruments.filter(i => !ghosts.has(i.id)).map(inst => ({ inst }));
     for (const g of [...ghosts.values()].sort((a, b) => a.pos - b.pos)) items.splice(Math.min(g.pos, items.length), 0, { inst: g.inst, ghost: true });
     listEl.innerHTML = items.map(({ inst: e, ghost }) => ghost
       ? `<li class="pm-ghost" data-id="${A.esc(e.id)}"><span class="pm-text"><span class="pm-name">${A.esc(e.full)}</span><span class="pm-os">Removed</span></span>
-        <button class="hb-action hb-action--secondary hb-action--small undo" type="button" title="Undo (Ctrl+Z)">Undo</button></li>`
-      : `<li draggable="true" tabindex="0" data-id="${A.esc(e.id)}" title="Drag or Alt+Up/Down to reorder"><span class="pm-text"><span class="pm-name">${A.esc(e.full)}</span><span class="pm-os">${A.esc(e.yahoo)}${e.isin ? ' · ' + e.isin : ''}</span></span>
+        <button class="hb-action hb-action--secondary hb-action--small undo" type="button">Undo</button></li>`
+      : `<li draggable="true" tabindex="0" data-id="${A.esc(e.id)}"><span class="pm-text"><span class="pm-name">${A.esc(e.full)}</span><span class="pm-os">${A.esc(e.yahoo)}${e.isin ? ' · ' + e.isin : ''}</span></span>
         ${priceField(e, 'below', 'Below')}${priceField(e, 'above', 'Above')}
         <button class="hb-action hb-action--secondary hb-action--small hb-action--icon rm" type="button" aria-label="Remove ${A.esc(e.full)}" title="Remove">${A.ICON.x}</button></li>`).join('');
     listEl.querySelectorAll('li').forEach(li => {
@@ -477,8 +468,8 @@
     const offline = navigator.onLine === false;
     $('s-list').innerHTML = list.length ? list.map(t => `<li data-id="${A.esc(t.id)}"><span class="pm-text"><span class="pm-name">${A.esc(nameOf(t.id))}</span>
         <span class="pm-os">${t.bars.toLocaleString()} bars${t.bars ? ` · ${day(t.first)} to ${day(t.last)}` : ''}${listed.has(t.id) ? '' : ' · removed'}</span></span>
-        <span class="s-acts">${listed.has(t.id) ? `<button class="hb-action hb-action--secondary hb-action--small reload" type="button"${offline ? ' disabled title="Needs a connection"' : ' title="Download this ticker again"'}>Reload</button>` : ''}
-        <button class="hb-action hb-action--secondary hb-action--small clear" type="button" title="${listed.has(t.id) ? 'Delete the stored bars; the chart downloads them again when needed' : 'Delete the stored bars'}">Clear</button></span></li>`).join('')
+        <span class="s-acts">${listed.has(t.id) ? `<button class="hb-action hb-action--secondary hb-action--small reload" type="button"${offline ? ' disabled title="Needs a connection"' : ''}>Reload</button>` : ''}
+        <button class="hb-action hb-action--secondary hb-action--small clear" type="button">Clear</button></span></li>`).join('')
       : '<li><span class="pm-os">Nothing stored</span></li>';
     $('s-list').querySelectorAll('.clear').forEach(b => b.onclick = async () => {
       const id = b.closest('li').dataset.id;

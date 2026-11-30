@@ -14,14 +14,14 @@
 <body>
 <header class="site-header">
   <div class="header-left">
-    <button id="panel-toggle" class="hb-action hb-action--secondary hb-action--small hb-action--icon" type="button" aria-pressed="false" aria-controls="panel" aria-label="Toggle settings" title="Settings (Esc closes)">
+    <button id="panel-toggle" class="hb-action hb-action--secondary hb-action--small hb-action--icon" type="button" aria-pressed="false" aria-controls="panel" aria-label="Settings" title="Settings">
       <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true"><rect x="2.5" y="3.5" width="15" height="13" rx="3" fill="none" stroke="currentColor" stroke-width="1.6"/><line x1="7.2" y1="7.4" x2="7.2" y2="12.6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
     </button>
     <span class="wordmark">TICKERTRAY</span>
   </div>
   <div class="header-meta">
     <div data-kit-theme-select></div>
-    <button id="to-widget" class="hb-action hb-action--secondary hb-action--small hb-action--icon" type="button" aria-label="Switch to the widget" title="Switch to the widget">
+    <button id="to-widget" class="hb-action hb-action--secondary hb-action--small hb-action--icon" type="button" aria-label="Widget" title="Widget">
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M13.5 2.5 9 7m0 0V3.5M9 7h3.5M2.5 13.5 7 9m0 0v3.5M7 9H3.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
   </div>
@@ -39,7 +39,7 @@
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M6.5 9.5l3-3M7 4.6l1-1a2.6 2.6 0 0 1 3.7 3.7l-1 1M9 11.4l-1 1a2.6 2.6 0 0 1-3.7-3.7l1-1" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
       Linked
     </button>
-    <button class="hb-action hb-action--secondary hb-action--small" id="d-reset" type="button" title="Back to the chosen range, prices fitted (R)">
+    <button class="hb-action hb-action--secondary hb-action--small" id="d-reset" type="button">
       <svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M3 8a5 5 0 1 0 1.5-3.55M3 2.5v2.2h2.2" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>
       Reset view
     </button>
@@ -55,9 +55,9 @@
    <section class="pm-sec" aria-labelledby="h-tickers">
     <h2 id="h-tickers">Tickers</h2>
     <ul id="p-list" class="pm-list pm-inst" aria-label="Your tickers"></ul>
-    <p class="pm-note">Drag to reorder. Below and Above are your own prices: you get an alert when the price reaches one.</p>
+    <p class="pm-note">Below and Above: your own alert prices.</p>
     <div class="ab">
-      <input id="p-search" class="hb-search" type="search" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="p-found" aria-label="Add ticker" placeholder="Add ticker" title="Name, ticker, ISIN, WKN or link" autocomplete="off" spellcheck="false">
+      <input id="p-search" class="hb-search" type="search" role="combobox" aria-expanded="true" aria-autocomplete="list" aria-controls="p-found" aria-label="Add ticker" placeholder="Add ticker" autocomplete="off" spellcheck="false">
       <span class="ab-spin" hidden></span>
     </div>
     <ul id="p-found" class="pm-list ab-list" role="listbox" aria-label="Suggestions"></ul>
@@ -100,7 +100,7 @@
     <div id="n-off" class="pm-row"><button id="n-link" class="hb-action hb-action--secondary hb-action--small" type="button">Link phone</button></div>
     <div id="n-qr" class="pm-qr" hidden>
       <div id="n-qr-img" class="pm-qr-img" role="img" aria-label="QR code to link your phone"></div>
-      <p class="pm-note">Scan with your phone's camera. This page updates by itself.</p>
+      <p class="pm-note">Scan with your phone's camera.</p>
     </div>
     <div id="n-on" class="pm-row" hidden>
       <span class="pm-linked">Phone linked</span>
@@ -113,7 +113,6 @@
     <h2 id="h-data">Data and cache</h2>
     <h3 class="label">Refresh</h3>
     <div class="pm-row"><div id="p-refresh" class="seg seg--compact" role="group" aria-label="Refresh"></div><button id="s-refresh" class="hb-action hb-action--secondary hb-action--small" type="button">Refresh now</button></div>
-    <p class="pm-note">Auto follows the candle size (1H candles: every 5 minutes). Outside trading hours nothing is fetched.</p>
     <h3 class="label">Source</h3>
     <select id="d-provider" aria-label="Primary source"><option value="yahoo">Yahoo (no key)</option><option value="twelvedata">Twelve Data</option></select>
     <input id="d-key" class="hb-field pm-wide" type="text" aria-label="Twelve Data key" placeholder="Twelve Data key (fallback)" spellcheck="false">
