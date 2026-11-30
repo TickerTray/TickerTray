@@ -53,7 +53,9 @@ The tray icon shows and hides the widget; its right-click menu has the chart des
 
 A click on the widget shows the candle sizes and buttons above it. A click on a name opens that chart in the desk. In the desk the wheel zooms, dragging pans, and Reset view (or the R key) brings every chart back to the chosen range.
 
-Settings open from the top left of the desk, or with Ctrl+K straight into the add field. Removed tickers stay under Recently removed for 30 days.
+Settings open from the top left of the desk, or with Ctrl+K straight into the add field. Removed tickers stay under Recently removed for 30 days. Export and Import there move your tickers, alerts and phone link to another computer.
+
+From version 0.3.0 on, TickerTray updates itself: a new version downloads in the background, and "Restart to update" in the tray menu or the settings installs it (Quit installs it too). Updates are signed, and the settings can switch them to Notify only or Off.
 
 ## Alerts
 
