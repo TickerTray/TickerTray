@@ -1,6 +1,8 @@
-# Publishes the website in site/ to this repository's GitHub Pages (https://tebjan.github.io/TickerTray/).
-# Runs only while the repository is public; one-time setup after making it public:
-# Settings > Pages > Source: GitHub Actions.
+# Publishes the website in site/ to the organisation site https://tickertray.github.io/. GitHub serves an
+# organisation's root address only from a repository named tickertray.github.io, so that repository holds just the
+# built site (branch gh-pages) and the source stays here.
+# One-time setup: a deploy key with write access on tickertray/tickertray.github.io, its private half stored in this
+# repository as the secret SITE_DEPLOY_KEY; Pages on tickertray.github.io serves the gh-pages branch.
 name: pages
 
 on:
@@ -11,8 +13,6 @@ on:
 
 permissions:
   contents: read
-  pages: write
-  id-token: write
 
 concurrency:
   group: pages
@@ -22,16 +22,16 @@ jobs:
   deploy:
     if: ${{ !github.event.repository.private }}
     runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
       - name: Leave out the design tool's working files
         run: rm -rf site/.hallmark
-      - uses: actions/configure-pages@v5
-      - uses: actions/upload-pages-artifact@v3
+      - uses: peaceiris/actions-gh-pages@v4
         with:
-          path: site
-      - id: deployment
-        uses: actions/deploy-pages@v4
+          deploy_key: ${{ secrets.SITE_DEPLOY_KEY }}
+          external_repository: tickertray/tickertray.github.io
+          publish_branch: gh-pages
+          publish_dir: site
+          force_orphan: true
+          user_name: github-actions[bot]
+          user_email: github-actions[bot]@users.noreply.github.com

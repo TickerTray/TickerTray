@@ -62,7 +62,7 @@ pub async fn test_ntfy(http: &reqwest::Client, url: String) -> anyhow::Result<()
 // link; iPhone: the app has no link support yet, ntfy issue 450, so the page copies the code to paste) and publishes
 // one message titled LINK_TITLE, which `linked_since` polls for (it also lands on the phone as a first message).
 
-pub const PHONE_PAGE: &str = "https://tebjan.github.io/TickerTray/phone.html";
+pub const PHONE_PAGE: &str = "https://tickertray.github.io/phone.html";
 const LINK_TITLE: &str = "TickerTray%20linked";
 
 /// A new secret topic on ntfy.sh: 20 random characters from a 32-letter alphabet (100 bits).

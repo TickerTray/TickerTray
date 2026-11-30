@@ -2,7 +2,7 @@
 
 TickerTray is a simple, lightweight stock and ETF tracker for Windows, macOS and Linux. It lives in the system tray.
 
-Website and downloads: https://tebjan.github.io/TickerTray/
+Website and downloads: https://tickertray.github.io/
 
 ![TickerTray chart desk](site/img/desk-dark.png)
 
@@ -16,7 +16,7 @@ Website and downloads: https://tebjan.github.io/TickerTray/
 
 ## Download
 
-Get the installer for your system from the [releases page](https://github.com/tebjan/TickerTray/releases/latest):
+Get the installer for your system from the [releases page](https://github.com/tickertray/TickerTray/releases/latest):
 
 | System | File |
 |---|---|
@@ -74,3 +74,7 @@ The Rust core lives in `src-tauri/src`:
 The widget and chart desk pages are in `ui`, the website in `site`, and the product requirements in `docs`.
 
 Built with [Tauri 2](https://tauri.app) and [TradingView Lightweight Charts](https://www.tradingview.com/lightweight-charts/). Market data from Yahoo Finance; prices can be delayed. Not investment advice.
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE).

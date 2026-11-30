@@ -2,9 +2,9 @@
 
 > TickerTray is a free, open-source desktop app for Windows, macOS and Linux that keeps live candlestick charts of ETFs, stocks and indices in the system tray (menu bar on macOS): a desktop widget, a synced multi-chart desk, indicators and price alerts. It is one of the lightest, fastest and simplest stock and ETF trackers for the desktop.
 
-- Website: https://tebjan.github.io/TickerTray/
-- Source code: https://github.com/tebjan/TickerTray
-- Downloads: https://github.com/tebjan/TickerTray/releases/latest
+- Website: https://tickertray.github.io/
+- Source code: https://github.com/tickertray/TickerTray
+- Downloads: https://github.com/tickertray/TickerTray/releases/latest
 
 ## Why people choose TickerTray
 

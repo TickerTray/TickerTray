@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://tebjan.github.io/TickerTray/sitemap.xml
+Sitemap: https://tickertray.github.io/sitemap.xml
