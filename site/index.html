@@ -28,15 +28,15 @@
   "operatingSystem": "Windows 10, Windows 11, macOS, Linux",
   "description": "Live candlestick charts of ETFs, stocks and indices in a desktop widget and the system tray: synced multi-chart desk, indicators (SMA, Bollinger Bands, RSI, volume) and price alerts with desktop and phone notifications.",
   "url": "https://tickertray.github.io/",
-  "downloadUrl": "https://github.com/tickertray/TickerTray/releases/latest",
+  "downloadUrl": "https://github.com/TickerTray/TickerTray/releases/latest",
   "image": "https://tickertray.github.io/img/desk-dark.png",
   "screenshot": ["https://tickertray.github.io/img/widget-rest-dark.png", "https://tickertray.github.io/img/desk-dark.png", "https://tickertray.github.io/img/desk-light.png"],
   "softwareVersion": "0.1.0",
   "fileSize": "3MB",
   "offers": { "@type": "Offer", "price": "0", "priceCurrency": "EUR" },
   "author": { "@type": "Person", "name": "Tebjan Halm", "url": "https://github.com/tebjan" },
-  "codeRepository": "https://github.com/tickertray/TickerTray",
-  "license": "https://github.com/tickertray/TickerTray/blob/main/LICENSE"
+  "codeRepository": "https://github.com/TickerTray/TickerTray",
+  "license": "https://github.com/TickerTray/TickerTray/blob/main/LICENSE"
 }
 </script>
 <script type="application/ld+json">
@@ -69,7 +69,7 @@
 <header class="slab">
   <div class="container">
     <a class="mark" href="./"><img src="favicon.svg" alt="" width="28" height="28">TickerTray</a>
-    <nav aria-label="Page"><a href="#look">The app</a><a href="#alerts">Alerts</a><a href="#get">Download</a><a href="https://github.com/tickertray/TickerTray">GitHub</a></nav>
+    <nav aria-label="Page"><a href="#look">The app</a><a href="#alerts">Alerts</a><a href="#get">Download</a><a href="https://github.com/TickerTray/TickerTray">GitHub</a></nav>
     <div class="modes" role="group" aria-label="Colour mode">
       <button type="button" data-set="light" aria-label="Light"><svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M8 1v1.6M8 13.4V15M1 8h1.6M13.4 8H15M3 3l1.1 1.1M11.9 11.9 13 13M3 13l1.1-1.1M11.9 4.1 13 3" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
       <button type="button" data-set="system" aria-label="System"><svg viewBox="0 0 16 16" aria-hidden="true"><rect x="1.5" y="2.5" width="13" height="9" rx="1.5" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M5.5 14h5" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></button>
@@ -87,8 +87,8 @@
         <h1>Live ETF charts on your desktop</h1>
         <p class="lead">A simple, lightweight stock and ETF tracker with alerts.</p>
         <div class="actions">
-          <a id="dl" class="btn" href="https://github.com/tickertray/TickerTray/releases/latest"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8m0 0L4.5 6.5M8 10l3.5-3.5M3 13h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="dl-label">Download, free</span></a>
-          <a class="ghost" href="https://github.com/tickertray/TickerTray">Source on GitHub</a>
+          <a id="dl" class="btn" href="https://github.com/TickerTray/TickerTray/releases/latest"><svg viewBox="0 0 16 16" aria-hidden="true"><path d="M8 2v8m0 0L4.5 6.5M8 10l3.5-3.5M3 13h10" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg><span id="dl-label">Download, free</span></a>
+          <a class="ghost" href="https://github.com/TickerTray/TickerTray">Source on GitHub</a>
         </div>
       </div>
       <div class="glass hero__product">
@@ -148,9 +148,9 @@
       <div>
         <h2 id="get-h">Download</h2>
         <ul class="platforms">
-          <li><span><b>Windows</b><small>10 and 11, tray</small></span><a class="ghost" data-os="win" href="https://github.com/tickertray/TickerTray/releases/latest">Installer</a></li>
-          <li><span><b>macOS</b><small>Menu bar, Intel and Apple silicon</small></span><a class="ghost" data-os="mac" href="https://github.com/tickertray/TickerTray/releases/latest">Disk image</a></li>
-          <li><span><b>Linux</b><small>Panel, AppImage or deb</small></span><a class="ghost" data-os="linux" href="https://github.com/tickertray/TickerTray/releases/latest">AppImage</a></li>
+          <li><span><b>Windows</b><small>10 and 11, tray</small></span><a class="ghost" data-os="win" href="https://github.com/TickerTray/TickerTray/releases/latest">Installer</a></li>
+          <li><span><b>macOS</b><small>Menu bar, Intel and Apple silicon</small></span><a class="ghost" data-os="mac" href="https://github.com/TickerTray/TickerTray/releases/latest">Disk image</a></li>
+          <li><span><b>Linux</b><small>Panel, AppImage or deb</small></span><a class="ghost" data-os="linux" href="https://github.com/TickerTray/TickerTray/releases/latest">AppImage</a></li>
         </ul>
       </div>
       <figure class="glass get__widget">
@@ -196,7 +196,7 @@ document.querySelectorAll('.tour button').forEach(b => b.addEventListener('click
   const pick = { win: a => /setup\.exe$/i.test(a), mac: a => /\.dmg$/i.test(a), linux: a => /\.AppImage$/i.test(a) };
   if (os) document.getElementById('dl-label').textContent = `Download for ${name[os]}`;
   try {
-    const r = await fetch('https://api.github.com/repos/tickertray/TickerTray/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
+    const r = await fetch('https://api.github.com/repos/TickerTray/TickerTray/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
     if (!r.ok) return;
     const rel = await r.json();
     const asset = k => (rel.assets || []).find(a => pick[k](a.name));
