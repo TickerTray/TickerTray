@@ -109,8 +109,12 @@ body { font-weight: 400; }
 .get figure [data-slot] > img { object-position: 0 0; }
 .get figure.get__widget { justify-self: center; width: min(100%, 440px); }
 .get figure.get__widget [data-slot] { aspect-ratio: auto; background: transparent; }
-/* the desk screenshot follows the page mode */
+/* the screenshots follow the page mode; the tour pane can be switched on its own (.shots) */
 [data-scheme="dark"] .for-light, [data-scheme="light"] .for-dark { display: none; }
+.pane[data-shots="light"] .for-light, .pane[data-shots="dark"] .for-dark { display: block; }
+.pane[data-shots="light"] .for-dark, .pane[data-shots="dark"] .for-light { display: none; }
+.shots { margin-top: var(--space-lg); }
+.shots button { width: auto; padding: 0 var(--space-sm); font: 500 var(--text-sm)/1 var(--font-body); }
 .sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 ::selection { background: color-mix(in oklab, var(--color-accent) 35%, transparent); }
 html { scrollbar-color: var(--color-rule) var(--color-paper); caret-color: var(--color-accent); }

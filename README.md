@@ -23,6 +23,12 @@ TickerTray keeps a small widget with a live candlestick chart for each of your t
 - Any symbol Yahoo Finance knows: ETFs, stocks, indices, crypto. Search by name, ticker, ISIN, WKN or a pasted link
 - A few calm alerts a year per ticker, on the desktop and on your phone after scanning one QR code
 - About 120 MB of memory with the widget open and 4 MB while it sits in the tray (Windows 11)
+- Light and dark theme, following the system or your choice
+
+<p align="center">
+  <img src="site/img/desk-light.png" width="49%" alt="The chart desk in the light theme">
+  <img src="site/img/desk-dark.png" width="49%" alt="The chart desk in the dark theme">
+</p>
 
 <p align="center">
   <picture>
