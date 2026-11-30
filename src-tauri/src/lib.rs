@@ -1023,9 +1023,14 @@ pub fn run() {
             let _ = settings::save(&config_dir, &s);
             // "Start with the computer" is on by default (owner, 2026-11-29): register it with the system on the first
             // start only, so a later choice in the system's own startup list is respected
-            if first_run && s.autostart {
+            {
                 use tauri_plugin_autostart::ManagerExt;
-                let _ = app.autolaunch().enable();
+                let al = app.autolaunch();
+                // later starts: an entry that is still on is written again with this executable's path, so an app
+                // that moved (the installer after a dev build, a new AppImage) keeps starting; one turned off stays off
+                if s.autostart && (first_run || al.is_enabled().unwrap_or(false)) {
+                    let _ = al.enable();
+                }
             }
             app.manage(Core {
                 settings: Mutex::new(s.clone()),
