@@ -41,9 +41,9 @@ TickerTray keeps a small widget with a live candlestick chart for each of your t
 
 | System | File on the [releases page](https://github.com/TickerTray/TickerTray/releases) |
 |---|---|
-| Windows 10 and 11 | `TickerTray_<version>_x64-setup.exe` |
-| macOS, Apple silicon and Intel | `TickerTray_<version>_universal.dmg` |
-| Linux | `TickerTray_<version>_amd64.AppImage` or `.deb` |
+| <img src="site/img/os-windows.svg" width="16" height="16" alt=""> Windows 10 and 11 | `TickerTray_<version>_x64-setup.exe` |
+| <img src="site/img/os-apple.svg" width="16" height="16" alt=""> macOS, Apple silicon and Intel | `TickerTray_<version>_universal.dmg` |
+| <img src="site/img/os-linux.svg" width="16" height="16" alt=""> Linux | `TickerTray_<version>_amd64.AppImage` or `.deb` |
 
 The installers are not signed yet. Windows shows a SmartScreen notice on the first start (More info, Run anyway), and on macOS you open the app the first time with right-click, Open. The installer needs no admin rights.
 

@@ -102,7 +102,12 @@ body { font-weight: 400; }
 .platforms { list-style: none; margin: var(--space-2xl) 0 0; padding: 0; border-top: var(--rule-hair) solid var(--color-rule); }
 .platforms li { display: flex; justify-content: space-between; align-items: center; gap: var(--space-md); padding: var(--space-md) 0; border-bottom: var(--rule-hair) solid var(--color-rule); }
 .platforms span { display: grid; gap: var(--space-3xs); }
-.platforms b { font-weight: 500; color: var(--color-ink); }
+.platforms b { display: inline-flex; align-items: center; gap: var(--space-xs); font-weight: 500; color: var(--color-ink); }
+/* platform icons as masks, so they take the text colour in both modes (Apple and Linux: Simple Icons, CC0) */
+.os { flex: none; width: 18px; height: 18px; background: currentColor; -webkit-mask: var(--os) center / contain no-repeat; mask: var(--os) center / contain no-repeat; }
+.os--windows { --os: url(img/os-windows.svg); }
+.os--apple { --os: url(img/os-apple.svg); }
+.os--linux { --os: url(img/os-linux.svg); }
 .platforms small { color: var(--color-muted); font-size: var(--text-sm); }
 .get figure { margin: 0; padding: var(--space-md); }
 .get figure [data-slot] { aspect-ratio: 16 / 10; border-radius: var(--radius-inner); }
