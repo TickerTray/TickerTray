@@ -470,6 +470,63 @@ fn phone_unlink(app: AppHandle, core: State<'_, Core>) -> Result<(), String> {
     })
 }
 
+// ---------------------------------------------------------------- settings file (another computer, later the phone apps)
+
+/// A file picked in the system dialog, as a local path. The dialog blocks, so it runs off the async workers.
+async fn pick_file(app: &AppHandle, save_as: Option<String>) -> Result<Option<PathBuf>, String> {
+    use tauri_plugin_dialog::DialogExt;
+    let app = app.clone();
+    let picked = tauri::async_runtime::spawn_blocking(move || {
+        let d = app.dialog().file().add_filter("TickerTray settings", &["json"]);
+        match save_as {
+            Some(name) => d.set_file_name(name).blocking_save_file(),
+            None => d.blocking_pick_file(),
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())?;
+    picked.map(|p| p.into_path().map_err(|e| e.to_string())).transpose()
+}
+
+/// Write the settings file to a place the user picks; the path, or nothing when the dialog was cancelled.
+#[tauri::command]
+async fn export_settings(app: AppHandle, core: State<'_, Core>) -> Result<Option<String>, String> {
+    let name = format!("TickerTray_{}.json", chrono::Local::now().format("%Y%m%d"));
+    let Some(path) = pick_file(&app, Some(name)).await? else { return Ok(None) };
+    let file = core.settings().to_portable(now(), env!("CARGO_PKG_VERSION"));
+    let text = serde_json::to_string_pretty(&file).map_err(|e| e.to_string())?;
+    std::fs::write(&path, text).map_err(|e| e.to_string())?;
+    Ok(Some(path.display().to_string()))
+}
+
+#[derive(Serialize)]
+struct Imported {
+    tickers: usize,
+    /// Tickers of this machine that the file does not have; they went to "Recently removed".
+    removed: usize,
+    backup: Option<String>,
+}
+
+/// Take over a settings file the user picks: the current settings are backed up first (to the second), then the
+/// file's tickers, alerts, phone link and chart choices replace them; this machine's own choices stay.
+#[tauri::command]
+async fn import_settings(app: AppHandle, core: State<'_, Core>) -> Result<Option<Imported>, String> {
+    let Some(path) = pick_file(&app, None).await? else { return Ok(None) };
+    let text = std::fs::read_to_string(&path).map_err(|e| format!("could not read the file ({e})"))?;
+    let file = settings::parse_portable(&text).map_err(|e| e.to_string())?;
+    let stamp = chrono::Local::now().format("%Y%m%d_%H%M%S").to_string();
+    let backup = settings::backup(&core.config_dir, &stamp).map_err(|e| e.to_string())?;
+    let before: HashSet<String> = core.settings().instruments.iter().map(|i| i.id.clone()).collect();
+    let tickers = file.instruments.len();
+    let removed = before.iter().filter(|id| !file.instruments.iter().any(|i| &i.id == *id)).count();
+    update_settings(&app, &core, "", |s| {
+        s.apply_portable(file, now());
+        true
+    })?;
+    core.wake.notify_one();
+    Ok(Some(Imported { tickers, removed, backup: backup.map(|p| p.display().to_string()) }))
+}
+
 #[tauri::command]
 fn win_pin(app: AppHandle, core: State<'_, Core>, on: bool) -> Result<(), String> {
     apply_pin(&app, on);
@@ -882,6 +939,7 @@ pub fn run() {
         .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::all() & !StateFlags::VISIBLE).build())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))
         .plugin(tauri_plugin_notification::init())
+        .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             // folder names: no spaces or hyphens (owner rule for file names)
             let config_dir = app.path().config_dir()?.join("TickerTray");
@@ -973,6 +1031,8 @@ pub fn run() {
             phone_link,
             phone_linked,
             phone_unlink,
+            export_settings,
+            import_settings,
             win_pin,
             win_hide,
             open_desk,

@@ -262,6 +262,126 @@ impl Settings {
     }
 }
 
+// ---------------------------------------------------------------- settings file for another machine or platform
+
+/// Marks a TickerTray settings file.
+pub const FILE_FORMAT: &str = "tickertray-settings";
+/// Version of the file layout; a newer file still loads every field this version knows.
+pub const FILE_VERSION: u32 = 1;
+
+/// What moves to another computer, phone or tablet: the tickers, the alerts with the user's own prices, the phone
+/// link, the chart choices and the data source. What belongs to one machine stays out (start with the computer,
+/// widget pinned or shown, first start, recently removed). The same file is read by every platform through this core;
+/// a field missing in a file takes today's default, so older and newer files load.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+#[serde(default)]
+pub struct Portable {
+    pub format: String,
+    pub version: u32,
+    /// Unix seconds when the file was written.
+    pub exported_at: i64,
+    /// App version that wrote the file.
+    pub app_version: String,
+    pub instruments: Vec<Instrument>,
+    pub alarms: Alarms,
+    pub refresh: String,
+    pub default_candle: String,
+    pub widget_candle: String,
+    pub chart_type: String,
+    pub indicators: Vec<String>,
+    pub notify_desktop: bool,
+    pub ntfy: bool,
+    pub ntfy_url: String,
+    pub provider: String,
+    pub twelve_key: String,
+}
+
+impl Default for Portable {
+    fn default() -> Self {
+        Settings::default().to_portable(0, "")
+    }
+}
+
+impl Settings {
+    pub fn to_portable(&self, now: i64, app_version: &str) -> Portable {
+        Portable {
+            format: FILE_FORMAT.into(),
+            version: FILE_VERSION,
+            exported_at: now,
+            app_version: app_version.into(),
+            instruments: self.instruments.clone(),
+            alarms: self.alarms.clone(),
+            refresh: self.refresh.clone(),
+            default_candle: self.default_candle.clone(),
+            widget_candle: self.widget_candle.clone(),
+            chart_type: self.chart_type.clone(),
+            indicators: self.indicators.clone(),
+            notify_desktop: self.notify_desktop,
+            ntfy: self.ntfy,
+            ntfy_url: self.ntfy_url.clone(),
+            provider: self.provider.clone(),
+            twelve_key: self.twelve_key.clone(),
+        }
+    }
+
+    /// Take over a settings file: its fields replace these, the machine's own fields stay. Tickers that are not in
+    /// the file go to "Recently removed" (with Undo), as if removed by hand.
+    pub fn apply_portable(&mut self, p: Portable, now: i64) {
+        let old = self.clone();
+        self.instruments = p.instruments;
+        self.alarms = p.alarms;
+        self.refresh = p.refresh;
+        self.default_candle = p.default_candle;
+        self.widget_candle = p.widget_candle;
+        self.chart_type = p.chart_type;
+        self.indicators = p.indicators;
+        self.notify_desktop = p.notify_desktop;
+        self.ntfy = p.ntfy;
+        self.ntfy_url = p.ntfy_url;
+        self.provider = p.provider;
+        self.twelve_key = p.twelve_key;
+        self.keep_removed_from(&old, now);
+    }
+}
+
+/// Read a settings file: a TickerTray settings file, or a plain settings.json copied from another machine. Tickers
+/// without an id or symbol are dropped, a repeated id is kept once, and choices this version does not know fall back
+/// to the defaults, so a damaged or hand-edited file never breaks the app.
+pub fn parse_portable(text: &str) -> anyhow::Result<Portable> {
+    let v: serde_json::Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| anyhow::anyhow!("not a settings file ({e})"))?;
+    let mut p: Portable = match v.get("format").and_then(|f| f.as_str()) {
+        Some(FILE_FORMAT) => serde_json::from_value(v)?,
+        Some(other) => anyhow::bail!("not a TickerTray settings file (format \"{other}\")"),
+        None if v.get("instruments").is_some() => serde_json::from_value::<Settings>(v)?.to_portable(0, ""),
+        None => anyhow::bail!("not a TickerTray settings file"),
+    };
+    let mut seen = std::collections::HashSet::new();
+    p.instruments.retain(|i| !i.id.trim().is_empty() && !i.yahoo.trim().is_empty() && seen.insert(i.id.clone()));
+    let d = Settings::default();
+    let pick = |v: &str, ok: &[&str], fallback: &str| if ok.contains(&v) { v.to_string() } else { fallback.to_string() };
+    const CANDLES: &[&str] = &["5m", "15m", "1H", "4H", "1D", "1W"];
+    p.default_candle = pick(&p.default_candle, CANDLES, &d.default_candle);
+    p.widget_candle = pick(&p.widget_candle, CANDLES, &d.widget_candle);
+    p.chart_type = pick(&p.chart_type, &["candles", "line", "area"], &d.chart_type);
+    p.refresh = pick(&p.refresh, &["auto", "1m", "5m", "15m", "1h"], &d.refresh);
+    p.provider = pick(&p.provider, &["yahoo", "twelvedata"], &d.provider);
+    p.indicators.retain(|i| ["SMA 50", "SMA 200", "Bollinger", "RSI", "Volume"].contains(&i.as_str()));
+    p.alarms.savings_day = p.alarms.savings_day.clamp(1, 28);
+    p.alarms.levels.retain(|id, _| p.instruments.iter().any(|i| &i.id == id));
+    Ok(p)
+}
+
+/// Copy of the current settings file next to it, named with the time to the second, before an import replaces it.
+pub fn backup(config_dir: &Path, stamp: &str) -> anyhow::Result<Option<PathBuf>> {
+    let src = path(config_dir);
+    if !src.exists() {
+        return Ok(None);
+    }
+    let dst = config_dir.join(format!("settings.json.{stamp}.bak"));
+    std::fs::copy(&src, &dst)?;
+    Ok(Some(dst))
+}
+
 pub fn path(config_dir: &Path) -> PathBuf {
     config_dir.join("settings.json")
 }
@@ -364,6 +484,65 @@ mod tests {
         let a = &s.alarms;
         assert!(a.down_from_high && a.back_at_high && a.unusual_day);
         assert!(!a.big_move && !a.trend_month && !a.avg200 && !a.savings_plan);
+    }
+
+    #[test]
+    fn a_settings_file_moves_everything_but_the_machine() {
+        let mut a = Settings::default();
+        a.instruments.truncate(3);
+        a.alarms.avg200 = true;
+        a.alarms.levels.insert(a.instruments[0].id.clone(), PriceLevels { below: Some(90.0), above: None });
+        a.widget_candle = "15m".into();
+        a.ntfy = true;
+        a.ntfy_url = "ntfy.sh/tickertray_abc".into();
+        a.autostart = false;
+        let text = serde_json::to_string_pretty(&a.to_portable(1_000, "0.2.0")).unwrap();
+        assert!(text.contains("\"format\": \"tickertray-settings\"") && !text.contains("autostart") && !text.contains("removed"));
+
+        // another machine: its own list, autostart on, pinned widget
+        let mut b = Settings::default();
+        b.widget_pinned = true;
+        let dropped = b.instruments[5].id.clone();
+        b.apply_portable(parse_portable(&text).unwrap(), 2_000);
+        assert_eq!(ids(&b), ids(&a));
+        assert_eq!((b.widget_candle.as_str(), b.ntfy, b.ntfy_url.as_str()), ("15m", true, "ntfy.sh/tickertray_abc"));
+        assert!(b.alarms.avg200);
+        assert_eq!(b.alarms.levels, a.alarms.levels);
+        // the machine's own fields stay, the tickers it lost can be undone
+        assert!(b.autostart && b.widget_pinned);
+        assert!(b.removed.iter().any(|r| r.inst.id == dropped && r.at == 2_000));
+    }
+
+    #[test]
+    fn plain_settings_and_damaged_files() {
+        // a settings.json copied from another machine loads as well
+        let mut s = Settings::default();
+        s.chart_type = "line".into();
+        let p = parse_portable(&serde_json::to_string(&s).unwrap()).unwrap();
+        assert_eq!((p.chart_type.as_str(), p.instruments.len()), ("line", DEFAULT_COUNT));
+        // unknown choices fall back, broken tickers and repeats go, prices of missing tickers go
+        let odd = r#"{"format": "tickertray-settings", "version": 7, "widget_candle": "2m", "chart_type": "pie",
+            "indicators": ["RSI", "MACD"], "alarms": {"savings_day": 40, "levels": {"GONE": 5, "A": {"above": 2}}},
+            "instruments": [{"id": "A", "isin": null, "name": "a", "full": "a", "yahoo": "A.DE"},
+                            {"id": "A", "isin": null, "name": "a2", "full": "a2", "yahoo": "A2.DE"},
+                            {"id": "", "isin": null, "name": "x", "full": "x", "yahoo": "X"}],
+            "future_field": true}"#;
+        let p = parse_portable(odd).unwrap();
+        assert_eq!(p.instruments.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["a"]);
+        assert_eq!((p.widget_candle.as_str(), p.chart_type.as_str()), ("1H", "candles"));
+        assert_eq!(p.indicators, ["RSI"]);
+        assert_eq!(p.alarms.savings_day, 28);
+        assert_eq!(p.alarms.levels.keys().collect::<Vec<_>>(), ["A"]);
+        // fields a file leaves out take today's defaults
+        let p = parse_portable(r#"{"format": "tickertray-settings", "version": 1, "instruments": []}"#).unwrap();
+        assert!(p.instruments.is_empty() && p.notify_desktop && p.alarms.down_from_high);
+        assert_eq!(p.refresh, "auto");
+        // not a settings file
+        assert!(parse_portable("hello").is_err());
+        assert!(parse_portable(r#"{"format": "other"}"#).is_err());
+        assert!(parse_portable(r#"{"a": 1}"#).is_err());
+        // a byte order mark (Windows editors) is fine
+        assert!(parse_portable("\u{feff}{\"instruments\": []}").is_ok());
     }
 
     #[test]

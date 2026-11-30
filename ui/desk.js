@@ -446,6 +446,21 @@
   $('sys-auto').onchange = e => save({ autostart: e.target.checked });
   $('s-refresh').onclick = () => A.invoke('refresh_now');
 
+  // settings file: everything but this machine's own choices, for another computer or (later) the phone apps
+  const fileStatus = (t, err = '') => { const st = $('f-status'); st.textContent = t || ' '; st.title = err; };
+  $('f-export').onclick = async () => {
+    await flushSave();
+    try { const p = await A.invoke('export_settings'); if (p) fileStatus(`Saved to ${p}`); }
+    catch (e) { fileStatus('Could not save the file.', String(e)); }
+  };
+  $('f-import').onclick = async () => {
+    await flushSave();
+    try {
+      const r = await A.invoke('import_settings');
+      if (r) fileStatus(`Imported ${r.tickers} ${r.tickers === 1 ? 'ticker' : 'tickers'}` + (r.removed ? `, ${r.removed} moved to Recently removed.` : '.'));
+    } catch (e) { fileStatus(String(e).replace(/^./, c => c.toUpperCase()) + '.', String(e)); }
+  };
+
   // stored data: one line, per-ticker details with Reload, the folder, and Clear all behind a confirm step
   const mbText = b => (b / 1048576).toLocaleString(undefined, { maximumFractionDigits: b < 10 * 1048576 ? 1 : 0 }) + ' MB';
   const day = t => new Date(t * 1000).toLocaleDateString();
@@ -516,6 +531,12 @@
     if (list) sync();   // only the added, removed or moved cards change
     if (list || !same(s.removed, prev.removed)) addBox.refresh();
     if (s.ntfy !== prev.ntfy || s.ntfy_url !== prev.ntfy_url) renderPhone();
+    // choices changed outside this page (an imported settings file): every control shows the new value
+    if (!same(s.alarms, prev.alarms) || s.notify_desktop !== prev.notify_desktop || s.provider !== prev.provider || s.twelve_key !== prev.twelve_key || s.autostart !== prev.autostart) bindAlarms();
+    A.press($('p-refresh'), s.refresh); A.press($('p-tf'), s.default_candle); A.press($('p-type'), s.chart_type);
+    const indChanged = !same(s.indicators, prev.indicators);
+    if (indChanged) { for (const l of indList.querySelectorAll('label')) l.querySelector('input').checked = s.indicators.includes(l.querySelector('.ms-name').textContent); indSummary(); }
+    if (indChanged || s.chart_type !== prev.chart_type) for (const m of members) if (m.out) draw(m, m.out);
   });
   A.listen('alarm', async () => { await refreshAlarms(); for (const m of members) load(m, false); });
   A.listen('alarms-read', refreshAlarms);
