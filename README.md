@@ -85,7 +85,7 @@ npx tauri build                  # installer in src-tauri/target/release/bundle
 cd src-tauri; cargo test --lib   # core tests
 ```
 
-A tag such as `v0.1.0` makes the `build` workflow publish installers for all three systems.
+A version tag (`v` and the version number) makes the `build` workflow publish installers for all three systems.
 
 ## How it works
 
