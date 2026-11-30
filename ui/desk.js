@@ -6,7 +6,7 @@
   let range = Object.keys(A.RANGES).filter(r => A.RANGES[r][1] === candle && A.RANGES[r][0] <= A.CAP[candle]).at(-1) || '1M';
   let unread = new Set();
   const IND = ['SMA 50', 'SMA 200', 'Bollinger', 'RSI', 'Volume'];
-  const bus = A.makeBus();
+  const bus = A.makeGroup(times => A.windowFor(times, A.RANGES[range][0]));
   const grid = document.getElementById('d-grid');
   bus.watchLeave(grid);
   let members = [];
@@ -81,18 +81,15 @@
     price_below: yourPrice(false), level: yourPrice(false), price_above: yourPrice(true),
   };
 
-  // Each chart packs its own bars without gaps (owner: a market's closed hours are noise); linked charts show the same
-  // time window and move together through bar times (makeBus). Later data (a fill with older history, a refresh) keeps
-  // the visible time window (keepView); a new candle or range sets it.
+  // Linked charts share one time axis (makeGroup): the same slot is the same moment in every chart, a chart without a
+  // bar there shows an empty slot, and they move together without any mapping. Later data (older history, a refresh)
+  // keeps the view; a new candle or range sets it.
   function draw(m, out) {
     m.out = out;
     const bars = out.bars;
+    A.dayAxis(m.chart, candle);
+    bus.setData(m, bars, settings.chart_type, () => indicators(m, out));
     if (!bars.length) { showCard(m, null); return; }
-    const fresh = !m.viewSet;
-    A.keepView(m, () => {
-      A.setMain(m, bars, settings.chart_type);
-      indicators(m, out);
-    });
     // alert markers on the bar that contains the alert's day: one neutral style for both directions, rises above
     // the bar and falls below it
     const markers = out.alarms.flatMap(a => {
@@ -103,12 +100,6 @@
       return [{ time: bars[i].t, position: mk[1] ? 'aboveBar' : 'belowBar', color: A.col('--energy'), shape: 'circle', text: mk[0] }];
     }).filter((x, i, arr) => arr.findIndex(y => y.time === x.time && y.text === x.text) === i).sort((a, b) => a.time - b.time);
     if (m.markers) m.markers.setMarkers(markers); else m.markers = A.LWC.createSeriesMarkers(m.main, markers);
-    // every chart sets the same time window itself, so they line up; a chart added later takes the group's current window
-    if (fresh) {
-      const lead = m.snapIn && m.linked && bus.lead(m);
-      if (lead?.view) A.setView(m, lead.view); else applyRange(m);
-      m.snapIn = false; m.viewSet = true;
-    }
     showCard(m, null);
     bell(m);
   }
@@ -120,11 +111,11 @@
     if (h > 0 && osc) osc.setHeight(Math.round(h / 4));
   }
 
+  /** The chosen range on the linked charts (one window on the shared axis), or on one chart. */
   function applyRange(only) {
-    for (const m of only ? [only] : members) {
-      if (!m.out?.bars.length || (!only && !m.linked)) continue;
-      A.setView(m, A.windowFor(m.out.bars, A.RANGES[range][0]));
-    }
+    const days = A.RANGES[range][0];
+    if (only) { if (only.times?.length) bus.show(A.windowFor(only.linked ? bus.axis : only.times, days), only); return; }
+    if (bus.axis.length) bus.show(A.windowFor(bus.axis, days));
   }
 
   // gen: answers for an earlier candle size that arrive late are dropped
@@ -133,12 +124,12 @@
     const args = { id: m.inst.id, candle };
     const out = await A.invoke('get_series', { ...args, window: 'desk' });
     if (g !== gen || m.dead) return;   // dead: the ticker was removed meanwhile
-    draw(m, out);
+    draw(m, A.toSlots(out, candle, m.inst));
     if (!fill) return;
     const changed = await A.invoke('fill_series', args).catch(e => { console.warn(m.inst.id, e); return false; });
     if (!changed || g !== gen || m.dead) return;
     const again = await A.invoke('get_series', { ...args, window: 'desk' });
-    if (g === gen && !m.dead) draw(m, again);
+    if (g === gen && !m.dead) draw(m, A.toSlots(again, candle, m.inst));
   }
 
   const EMPTY = '<p class="hint">No tickers yet. Add them in the settings (top left).</p>';
@@ -156,7 +147,6 @@
     const chart = A.LWC.createChart(card.querySelector('.c-chart'), A.chartOptions(false));
     const m = { inst, chart, card, linked: true, ind: {} };
     m.onHover = t => showCard(m, t);
-    A.track(m);
     card.querySelector('.link').onclick = () => { setLinked(m, !m.linked); syncLinkAll(); };
     card.querySelector('.bell').onclick = () => A.invoke('mark_read', { id: m.inst.id });
     card.querySelector('.max').onclick = () => { card.dataset.max = card.dataset.max === '1' ? '0' : '1'; };
@@ -164,10 +154,10 @@
     bus.add(m);
     return m;
   }
-  function dropMember(m) { m.dead = true; bus.remove(m); m.chart.remove(); m.card.remove(); }
+  function dropMember(m) { bus.remove(m); m.chart.remove(); m.card.remove(); }
 
   function build() {
-    for (const m of members) { m.dead = true; bus.remove(m); m.chart.remove(); }
+    for (const m of members) { bus.remove(m); m.chart.remove(); }
     grid.innerHTML = '';
     members = settings.instruments.map(makeMember);
     if (!members.length) grid.innerHTML = EMPTY;
@@ -191,7 +181,7 @@
         m.inst = inst;   // the core may have filled in the currency or the market
         const nm = m.card.querySelector('.c-name');
         if (nm.textContent !== inst.name) nm.textContent = inst.name;
-      } else { m = makeMember(inst); m.snapIn = true; fresh.push(m); }
+      } else { m = makeMember(inst); fresh.push(m); }
       return m;
     });
     // the DOM order follows the list; only cards out of place move
@@ -204,8 +194,10 @@
 
   async function loadAll() {
     const g = ++gen;
-    for (const m of members) { m.viewSet = false; m.snapIn = false; m.times = []; m.view = null; m.out = null; }   // old candle's bars must not lead the new view
+    bus.reset();                                            // the old candle's view must not carry over
+    for (const m of members) { m.own = null; m.out = null; }
     for (const m of members) await load(m, false, g);       // from the store: instant
+    if (g === gen) bus.settle();                            // the range over all charts' bars
     await Promise.all(members.map(m => load(m, true, g)));  // then only the missing bars
   }
 
@@ -230,7 +222,7 @@
     const b = m.card.querySelector('.link');
     b.setAttribute('aria-pressed', String(on));
     b.title = on ? 'Linked' : 'Unlinked';
-    if (on) bus.snap(m);
+    bus.setLinked(m, on);
   }
   const linkAll = document.getElementById('d-linkall');
   function syncLinkAll() {
@@ -243,8 +235,9 @@
   };
   // Reset view: every chart (linked or not) back to the chosen range, each price axis fitted again
   function resetView() {
+    applyRange();
     for (const m of members) {
-      applyRange(m);
+      if (!m.linked) applyRange(m);
       m.chart.panes().forEach((_, i) => m.chart.priceScale('right', i).applyOptions({ autoScale: true }));
     }
   }
@@ -555,7 +548,8 @@
         // new theme colours: recreate the series
         for (const k of Object.keys(m.ind || {})) for (const s of m.ind[k]) m.chart.removeSeries(s);
         m.ind = {};
-        m.chart.removeSeries(m.main); m.main = null; m.markers = null; m.mainType = null;
+        if (m.main) m.chart.removeSeries(m.main);
+        m.main = null; m.markers = null; m.type = null;
         draw(m, m.out);
       }
     }

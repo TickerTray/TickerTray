@@ -90,126 +90,208 @@
     };
   }
 
-  // Charts of different ETFs can have different bars (a missing bar, a shorter history), so a logical position is mapped
-  // through its bar time: same time, same place; beyond the last bar the bar distance is kept.
-  function idxOf(times, t) {
-    const n = times.length;
-    if (t <= times[0]) return -(times[0] - t) / Math.max(1, (times[1] ?? times[0] + 1) - times[0]);
-    if (t >= times[n - 1]) return n - 1;
-    let lo = 0, hi = n - 1;
-    while (hi - lo > 1) { const mid = (lo + hi) >> 1; if (times[mid] <= t) lo = mid; else hi = mid; }
-    return lo;
-  }
-  function mapIdx(a, b, x) {
-    const ta = a.times, tb = b.times;
-    if (!ta?.length || !tb?.length) return x;
-    const n = ta.length - 1;
-    if (x >= n) return (tb.length - 1) + (x - n);
-    if (x <= 0) return idxOf(tb, ta[0]) + x;
-    const i = Math.floor(x);
-    return idxOf(tb, ta[i]) + (x - i);
-  }
-  const mapRange = (a, b, r) => ({ from: mapIdx(a, b, r.from), to: mapIdx(a, b, r.to) });
+  // ---------------------------------------------------------------- linked charts on one shared time axis
+  // Every linked chart holds the same time slots: the union of the linked charts' bar times, with an empty slot where a
+  // ticker has no bar (a missing bar, a shorter history, another market's hours). Slot i is the same moment in every
+  // chart, so a move or zoom is copied unchanged and the crosshair stands on the same slot everywhere: nothing is mapped.
+  // Daily and weekly candles are keyed by calendar day (local midnight of the market's date), so markets that open at
+  // different hours share one slot per day.
 
-  /** Linked charts share the visible range (by time) and the crosshair time. Members: { chart, main, times, byTime, linked, onHover }. */
-  function makeBus() {
-    const members = []; let busy = false;
-    return {
-      members,
-      add(m) {
-        members.push(m);
-        m.chart.timeScale().subscribeVisibleLogicalRangeChange(r => {
-          // a follower (the widget's shared time axis) never moves the others
-          // and a chart in the middle of our own data or view change (m.updating) does not either: only user moves propagate
-          if (busy || !r || !m.linked || !m.main || m.follower || m.updating) return; busy = true;
-          for (const o of members) if (o !== m && o.linked && o.main) o.chart.timeScale().setVisibleLogicalRange(mapRange(m, o, r));
-          busy = false;
-        });
-        m.chart.subscribeCrosshairMove(p => {
-          m.onHover?.(p.time);
-          if (busy || !m.linked) return; busy = true;
-          for (const o of members) {
-            if (o === m || !o.linked || !o.main) continue;
-            const b = p.time && o.byTime?.get(p.time);
-            if (b) o.chart.setCrosshairPosition(b.close, p.time, o.main); else o.chart.clearCrosshairPosition();
-            o.onHover?.(p.time);
-          }
-          busy = false;
-        });
-      },
-      remove(m) { const i = members.indexOf(m); if (i >= 0) members.splice(i, 1); },
-      /** The pointer left: no crosshair line anywhere (it shows only while hovering). */
-      clearAll() { for (const o of members) { if (o.main) o.chart.clearCrosshairPosition(); o.onHover?.(null); } },
-      /** Clear all crosshairs when the pointer leaves this element. */
-      watchLeave(el) { el.addEventListener('mouseleave', () => this.clearAll()); },
-      lead(except) { return members.find(o => o !== except && o.linked && !o.follower && o.main && o.times?.length); },
-      /** Move one chart to the group's view (after its data arrived, or when relinked). */
-      snap(m) {
-        const lead = this.lead(m), r = lead?.chart.timeScale().getVisibleLogicalRange();
-        if (!r || !m.times?.length) return false;
-        busy = true; m.chart.timeScale().setVisibleLogicalRange(mapRange(lead, m, r)); busy = false;
-        return true;
-      },
+  const dayFmt = new Map();
+  function slotFn(candle, tz) {
+    if (candle !== '1D' && candle !== '1W') return t => t;
+    let f = dayFmt.get(tz);
+    if (!f) {
+      const opts = { year: 'numeric', month: 'numeric', day: 'numeric' };
+      try { f = new Intl.DateTimeFormat('en-US', { ...opts, timeZone: tz || 'Europe/Berlin' }); } catch { f = new Intl.DateTimeFormat('en-US', { ...opts, timeZone: 'UTC' }); }
+      dayFmt.set(tz, f);
+    }
+    return t => {
+      const p = Object.fromEntries(f.formatToParts(new Date(t * 1000)).map(x => [x.type, x.value]));
+      return new Date(+p.year, +p.month - 1, +p.day).getTime() / 1000;
     };
+  }
+  /** A get_series answer on slot times: its bars and the bar time of each alert. */
+  function toSlots(out, candle, inst) {
+    const s = slotFn(candle, inst?.market?.tz), bars = [];
+    for (const b of out.bars) {
+      const t = s(b.t);
+      if (bars.length && bars.at(-1).t === t) bars[bars.length - 1] = { ...b, t }; else bars.push({ ...b, t });
+    }
+    return { ...out, bars, alarms: (out.alarms || []).map(a => ({ ...a, bar_t: s(a.bar_t) })) };
+  }
+  /** Day and week candles label the date only. */
+  function dayAxis(chart, candle) {
+    const days = candle === '1D' || candle === '1W';
+    chart.applyOptions({ timeScale: { timeVisible: !days }, localization: { timeFormatter: t => new Date(t * 1000).toLocaleString(undefined,
+      days ? { day: '2-digit', month: '2-digit', year: '2-digit' } : { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) } });
   }
 
   const toCandle = b => ({ time: b.t, open: b.o, high: b.h, low: b.l, close: b.c });
   const toLine = b => ({ time: b.t, value: b.c });
-
-  /** First bar at or after the bar time at a logical index (for "change over the visible window"). */
+  /** First index with a[i] >= t. */
+  function lowerBound(a, t, key = x => x) {
+    let lo = 0, hi = a.length;
+    while (lo < hi) { const mid = (lo + hi) >> 1; if (key(a[mid]) < t) lo = mid + 1; else hi = mid; }
+    return lo;
+  }
+  /** The member's bar at slot t, or its last bar before it (an empty slot shows the price that stood then). */
+  function barAt(m, t) {
+    const bars = m.bars;
+    if (!bars?.length || t == null) return null;
+    const i = lowerBound(bars, t, b => b.t);
+    return i < bars.length && bars[i].t === t ? bars[i] : bars[Math.max(0, i - 1)];
+  }
+  /** First bar at or after the slot at a logical index (for "change over the visible window"). */
   function firstBarFrom(m, logical) {
-    const bars = m.out?.bars, times = m.times;
+    const bars = m.bars, times = m.times;
     if (!bars?.length || !times?.length) return bars?.[0];
     const t = times[Math.max(0, Math.min(times.length - 1, Math.ceil(logical ?? 0)))];
-    let lo = 0, hi = bars.length - 1;
-    while (lo < hi) { const mid = (lo + hi) >> 1; if (bars[mid].t < t) lo = mid + 1; else hi = mid; }
-    return bars[lo];
+    return bars[Math.min(bars.length - 1, lowerBound(bars, t, b => b.t))];
   }
 
-  /** (Re)create the main series in the chosen chart type and fill it. */
-  function setMain(m, bars, type) {
-    if (m.main && m.mainType !== type) { m.chart.removeSeries(m.main); m.main = null; m.markers = null; }
-    if (!m.main) {
-      const c = col('--accent');
-      if (type === 'line') m.main = m.chart.addSeries(LWC.LineSeries, { color: c, lineWidth: 2, priceLineVisible: false });
-      else if (type === 'area') m.main = m.chart.addSeries(LWC.AreaSeries, { lineColor: c, topColor: alpha(c, .33), bottomColor: alpha(c, .02), lineWidth: 2, priceLineVisible: false });
-      else m.main = m.chart.addSeries(LWC.CandlestickSeries, { upColor: col('--up'), downColor: col('--down'), wickUpColor: col('--up'), wickDownColor: col('--down'), borderVisible: false, priceLineVisible: false });
-      m.mainType = type;
+  // A view is kept as times, so it survives a new axis (older history in front, a new bar, another chart's slots): the
+  // slot at its left edge and its width in slots, or, when it showed the newest slot, its width and the space after it,
+  // so it follows new bars.
+  function anchor(times, r) {
+    if (!r || !times?.length) return null;
+    const n = times.length, w = r.to - r.from;
+    if (r.to >= n - 1) return { follow: true, gap: r.to - (n - 1), w };
+    const i = Math.max(0, Math.min(n - 1, Math.floor(r.from)));
+    return { t: times[i], f: r.from - i, w };
+  }
+  function unanchor(times, a) {
+    if (a.follow) { const to = times.length - 1 + a.gap; return { from: to - a.w, to }; }
+    const from = lowerBound(times, a.t) + a.f;
+    return { from, to: from + a.w };
+  }
+  /** Logical range that shows the time window win on these slots, with a little space after the last bar. */
+  function rangeFor(times, win) {
+    const from = lowerBound(times, win.from), to = Math.max(from, lowerBound(times, win.to + 1) - 1);
+    return { from: from - .5, to: to + 2 };
+  }
+  const sameRange = (a, b) => !!a && !!b && Math.abs(a.from - b.from) < 1e-6 && Math.abs(a.to - b.to) < 1e-6;
+
+  /** One group of charts. Members: { chart, linked, onHover } plus what the group sets (main, bars, times, byTime).
+   *  defaultWindow(times) is the time window a fresh view shows. */
+  function makeGroup(defaultWindow) {
+    const members = [];
+    let axis = [], view = null, auto = true, hoverBusy = false;
+    const live = () => members.filter(m => m.linked && m.bars?.length);
+
+    // A range we set reaches the chart's range event later (the chart applies it on its next frame), as do the interim
+    // ranges of a data swap; those are not user moves. A chart is quiet for two frames after each change of ours, and
+    // then checks that it still shows the group's view.
+    function quiet(m) {
+      m.prog = (m.prog || 0) + 1;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        if (--m.prog || m.dead || !m.linked || !view || !m.bars?.length) return;
+        if (!sameRange(m.chart.timeScale().getVisibleLogicalRange(), view)) setRange(m, view);
+      }));
     }
-    // lookups first: setData can fire crosshair events that already read them
-    m.byTime = new Map(bars.map(b => [b.t, { close: b.c, open: b.o, high: b.h, low: b.l }]));
-    m.times = bars.map(b => b.t);
-    m.main.setData(bars.map(type === 'candles' ? toCandle : toLine));
-  }
+    function setRange(m, r) { quiet(m); m.chart.timeScale().setVisibleLogicalRange(r); }
+    function fill(m, times) {
+      quiet(m);
+      m.times = times;
+      const mk = m.type === 'candles' ? toCandle : toLine, bars = m.bars, data = new Array(times.length);
+      let j = 0;
+      for (let i = 0; i < times.length; i++) {
+        const t = times[i];
+        while (j < bars.length && bars[j].t < t) j++;
+        data[i] = j < bars.length && bars[j].t === t ? mk(bars[j]) : { time: t };
+      }
+      m.main.setData(data);
+    }
+    /** New union of slots: every linked chart gets it, the view keeps its times. */
+    function rebuild(changed) {
+      const a = anchor(axis, view), set = new Set();
+      for (const m of live()) for (const b of m.bars) set.add(b.t);
+      const next = [...set].sort((x, y) => x - y);
+      const same = next.length === axis.length && next.every((t, i) => t === axis[i]);
+      if (!same) axis = next;
+      for (const m of live()) if (!same || m === changed || m.times !== axis) fill(m, axis);
+      if (a) view = unanchor(axis, a);
+      else if (auto && axis.length) view = rangeFor(axis, defaultWindow(axis));
+      if (view) for (const m of live()) setRange(m, view);
+    }
+    /** An unlinked chart: its own slots and its own view. */
+    function solo(m, a = anchor(m.times, m.own)) {
+      fill(m, m.bars.map(b => b.t));
+      m.own = a ? unanchor(m.times, a) : rangeFor(m.times, defaultWindow(m.times));
+      setRange(m, m.own);
+    }
 
-  // Each chart keeps its intended view as a time window in m.view. The chart applies a new range only on its next frame,
-  // so reading it back right after a change returns the old one; m.view is updated from the chart's own range events only
-  // while no change of ours is pending (user drags, wheel zoom, linked moves).
-  function track(m) {
-    m.chart.timeScale().subscribeVisibleTimeRangeChange(r => { if (r && !m.updating) m.view = { from: r.from, to: r.to }; });
-  }
-  function quiet(m) {
-    m.updating = (m.updating || 0) + 1;
-    requestAnimationFrame(() => requestAnimationFrame(() => { m.updating--; }));
-  }
-  /** Show a time window. */
-  function setView(m, win) {
-    quiet(m);
-    m.view = win;
-    m.chart.timeScale().setVisibleRange(win);
-  }
-  /** Replace a chart's data without moving its view: the time window stays (a fill that adds older history in front would
-   *  otherwise shift the bar-index view to the oldest bars); a view that showed the newest bar follows new bars. */
-  function keepView(m, update) {
-    const lastT = m.times?.at(-1), v = m.view;
-    quiet(m);
-    update();
-    if (!v) return false;
-    let { from, to } = v;
-    const newLast = m.times?.at(-1);
-    if (lastT && newLast > lastT && to >= lastT) { from += newLast - lastT; to += newLast - lastT; }
-    setView(m, { from, to });
-    return true;
+    const g = {
+      members,
+      get axis() { return axis; },
+      add(m) {
+        members.push(m);
+        m.chart.timeScale().subscribeVisibleLogicalRangeChange(r => {
+          if (!r || m.prog || !m.bars?.length) return;
+          if (!m.linked) { m.own = r; return; }
+          if (sameRange(r, view)) return;
+          view = { from: r.from, to: r.to };
+          for (const o of live()) if (o !== m) setRange(o, view);
+        });
+        m.chart.subscribeCrosshairMove(p => {
+          if (hoverBusy) return;
+          const t = p.time ?? null;
+          m.onHover?.(t);
+          if (!m.linked) return;
+          hoverBusy = true;
+          for (const o of live()) {
+            if (o === m) continue;
+            const b = barAt(o, t);
+            if (b && t != null) o.chart.setCrosshairPosition(b.c, t, o.main); else o.chart.clearCrosshairPosition();
+            o.onHover?.(t);
+          }
+          hoverBusy = false;
+        });
+      },
+      remove(m) { const i = members.indexOf(m); if (i >= 0) members.splice(i, 1); m.dead = true; rebuild(null); },
+      /** Show bars on a member (type: 'candles', 'line' or 'area'); after() adds its other series before the view is set. */
+      setData(m, bars, type, after) {
+        if (m.main && m.type !== type) { m.chart.removeSeries(m.main); m.main = null; m.markers = null; }
+        if (!m.main) {
+          const c = col('--accent');
+          if (type === 'line') m.main = m.chart.addSeries(LWC.LineSeries, { color: c, lineWidth: 2, priceLineVisible: false });
+          else if (type === 'area') m.main = m.chart.addSeries(LWC.AreaSeries, { lineColor: c, topColor: alpha(c, .33), bottomColor: alpha(c, .02), lineWidth: 2, priceLineVisible: false });
+          else m.main = m.chart.addSeries(LWC.CandlestickSeries, { upColor: col('--up'), downColor: col('--down'), wickUpColor: col('--up'), wickDownColor: col('--down'), borderVisible: false, priceLineVisible: false });
+          m.type = type;
+        }
+        // lookups first: setData can fire crosshair events that already read them
+        m.bars = bars;
+        m.byTime = new Map(bars.map(b => [b.t, { close: b.c, open: b.o, high: b.h, low: b.l }]));
+        if (!bars.length) { m.main.setData([]); m.times = []; after?.(); rebuild(null); return; }
+        if (m.linked) { rebuild(m); after?.(); if (view) setRange(m, view); }
+        else { solo(m); after?.(); setRange(m, m.own); }
+      },
+      /** Link or unlink a member: a linked chart takes the group's slots and view, an unlinked one keeps what it showed. */
+      setLinked(m, on) {
+        if (m.linked === on) return;
+        const a = anchor(axis, view);
+        m.linked = on;
+        if (!on && m.bars?.length) solo(m, a);
+        rebuild(null);
+      },
+      /** Start over (new candle size): no view until settle(), so the first answers do not decide the window. */
+      reset() { view = null; auto = false; },
+      /** Show the default window now (or with the first bars, if there are none yet). */
+      settle() { auto = true; if (!view && axis.length) { view = rangeFor(axis, defaultWindow(axis)); for (const m of live()) setRange(m, view); } },
+      /** Show a time window: on the linked charts, or on one chart only (an unlinked one). */
+      show(win, only) {
+        if (only && !only.linked) { if (only.times?.length) { only.own = rangeFor(only.times, win); setRange(only, only.own); } return; }
+        if (!axis.length) return;
+        view = rangeFor(axis, win);
+        for (const m of live()) setRange(m, view);
+      },
+      /** The pointer left: no crosshair line anywhere (it shows only while hovering). */
+      clearAll() { for (const o of members) { if (o.main) o.chart.clearCrosshairPosition(); o.onHover?.(null); } },
+      /** Clear all crosshairs when the pointer leaves this element. */
+      watchLeave(el) { el.addEventListener('mouseleave', () => g.clearAll()); },
+    };
+    (window.__chartGroups ||= []).push(g);   // read by the sync checks over DevTools
+    return g;
   }
 
   function seg(el, values, current, onPick, labels) {
@@ -223,10 +305,16 @@
   const press = (el, v) => { for (const b of el.children) b.setAttribute('aria-pressed', String(b.dataset.v === v)); };
 
   /** Visible time window for a range in days, ending at the last bar; 1 day shows the last trading day. */
-  function windowFor(bars, days) {
-    const last = bars.at(-1).t;
-    const from = days <= 1 ? last - 9 * 3600 : last - days * 86400;
-    return { from: Math.max(from, bars[0].t), to: last };
+  /** Default view: the span in days (1 = one trading day, 9 hours), but never fewer bars than that span holds on a full
+   *  day (36 for 15m, 108 for 5m) and never fewer than 40: in the morning, after a weekend or a holiday the view reaches
+   *  back over the closed hours instead of showing a handful of candles. */
+  function windowFor(times, days) {
+    const last = times.at(-1), span = days <= 1 ? 9 * 3600 : days * 86400;
+    let step = Infinity;
+    for (let i = Math.max(1, times.length - 20); i < times.length; i++) step = Math.min(step, times[i] - times[i - 1]);
+    const want = Math.max(40, days <= 1 && step < Infinity ? Math.ceil(span / step) : 0);
+    const from = Math.min(last - span, times[Math.max(0, times.length - want)]);
+    return { from: Math.max(from, times[0]), to: last };
   }
 
   // ---------------------------------------------------------------- add box
@@ -438,5 +526,5 @@
     plus: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>',
   };
 
-  window.App = { invoke, listen, LWC, CANDLES, CAP, W_SPAN, RANGES, BASE, eur, money, num, pct, parseNum, esc, col, alpha, chartOptions, makeBus, firstBarFrom, setMain, track, setView, keepView, seg, press, windowFor, toLine, ICON, addBox };
+  window.App = { invoke, listen, LWC, CANDLES, CAP, W_SPAN, RANGES, BASE, eur, money, num, pct, parseNum, esc, col, alpha, chartOptions, makeGroup, toSlots, dayAxis, barAt, firstBarFrom, seg, press, windowFor, toLine, ICON, addBox };
 })();

@@ -1,11 +1,11 @@
-/* Widget: one linked mini chart per ticker. Each row packs its own bars without gaps (owner: a market's closed hours
-   are noise) and all rows show the same time window; no time axis (owner: visual noise). */
+/* Widget: one linked mini chart per ticker on one shared time axis (closed hours of every market are left out; a row
+   without a bar where another has one shows an empty slot); no visible time axis (owner: visual noise). */
 (async () => {
   const A = App;
   let settings = await A.invoke('get_settings');
   let candle = settings.widget_candle || '1H';
   let unread = new Map();   // ticker id -> text of its latest unread alert
-  const bus = A.makeBus();
+  const bus = A.makeGroup(times => A.windowFor(times, A.W_SPAN[candle]));
   const rowsEl = document.getElementById('w-rows');
   let members = [];
   // hover state: shown while the mouse is inside; cleared on leave, and when the core sees the cursor outside the window
@@ -35,8 +35,8 @@
     const r = m.chart.timeScale().getVisibleLogicalRange();
     const firstVisible = A.firstBarFrom(m, r?.from);
     // no price in the widget (owner: prices say little here); only the change over the visible window, or up to the hovered bar
-    const hovered = t && m.byTime?.get(t);
-    const close = hovered ? hovered.close : bars.at(-1).c;
+    const hovered = t && A.barAt(m, t);
+    const close = hovered ? hovered.c : bars.at(-1).c;
     const ch = (close / firstVisible.c - 1) * 100, el = m.row.querySelector('.w-ch');
     el.textContent = A.pct(ch); el.className = 'w-ch ' + (ch >= 0 ? 'up' : 'down');
   }
@@ -48,19 +48,12 @@
       + (m.out?.stale ? `<i class="stale-mark" title="Data from ${m.out.last_fetch ? new Date(m.out.last_fetch * 1000).toLocaleTimeString() : 'before this start'}"></i>` : '');
   }
 
-  // Every row sets its own view by time (the same window for all, so they show the same period); later data keeps the
-  // view (keepView). Linked moves map through bar times (makeBus), so markets with different hours still move together.
+  // All rows share one time axis (makeGroup): the same slot is the same moment in every row, and a row without a bar
+  // there shows an empty slot. Later data keeps the view; a new candle size sets the default window once all rows loaded.
   function draw(m, out) {
     m.out = out;
-    if (!out.bars.length) { marks(m); return; }
-    // the data swap itself is marked as ours (keepView), so its interim range never reaches the linked rows
-    A.keepView(m, () => A.setMain(m, out.bars, 'candles'));
-    if (!m.viewSet) {
-      // a row added later takes the rows' current window instead of the default span
-      const lead = m.snapIn && bus.lead(m);
-      A.setView(m, lead?.view || A.windowFor(out.bars, A.W_SPAN[candle]));
-      m.snapIn = false; m.viewSet = true;
-    }
+    A.dayAxis(m.chart, candle);
+    bus.setData(m, out.bars, 'candles');
     showRow(m, null);
     marks(m);
   }
@@ -71,12 +64,12 @@
     const args = { id: m.inst.id, candle };
     const out = await A.invoke('get_series', { ...args, window: 'widget' });
     if (g !== gen || m.dead) return;   // dead: the ticker was removed meanwhile
-    draw(m, out);
+    draw(m, A.toSlots(out, candle, m.inst));
     if (!fill) return;
     const changed = await A.invoke('fill_series', args).catch(e => { console.warn(m.inst.id, e); return false; });
     if (!changed || g !== gen || m.dead) return;
     const again = await A.invoke('get_series', { ...args, window: 'widget' });
-    if (g === gen && !m.dead) draw(m, again);
+    if (g === gen && !m.dead) draw(m, A.toSlots(again, candle, m.inst));
   }
 
   const EMPTY = '<p class="w-empty">No tickers yet. Add them in the chart desk settings.</p>';
@@ -88,7 +81,6 @@
     const chart = A.LWC.createChart(row.querySelector('.w-chart'), A.chartOptions(true));
     const m = { inst, chart, row, linked: true };
     m.onHover = t => showRow(m, t);
-    A.track(m);
     // the row value (change over the visible window) follows every move of the row, its own or a linked one
     chart.timeScale().subscribeVisibleLogicalRangeChange(() => showRow(m, null));
     row.querySelector('.w-meta').onclick = () => { A.invoke('open_desk', { id: m.inst.id }); A.invoke('mark_read', { id: m.inst.id }); };
@@ -98,7 +90,7 @@
   }
 
   function build() {
-    for (const m of members) { m.dead = true; bus.remove(m); m.chart.remove(); }
+    for (const m of members) { bus.remove(m); m.chart.remove(); }
     rowsEl.innerHTML = '';
     members = settings.instruments.map(makeRow);
     if (!members.length) rowsEl.innerHTML = EMPTY;
@@ -113,7 +105,7 @@
     const byId = new Map();
     for (const m of members) {
       const w = want.get(m.inst.id);
-      if (!w || w.yahoo !== m.inst.yahoo) { m.dead = true; bus.remove(m); m.chart.remove(); m.row.remove(); }
+      if (!w || w.yahoo !== m.inst.yahoo) { bus.remove(m); m.chart.remove(); m.row.remove(); }
       else byId.set(m.inst.id, m);
     }
     rowsEl.querySelector(':scope > .w-empty')?.remove();
@@ -121,7 +113,7 @@
     members = settings.instruments.map(inst => {
       let m = byId.get(inst.id);
       if (m) { m.inst = inst; marks(m); }
-      else { m = makeRow(inst); m.snapIn = true; fresh.push(m); }
+      else { m = makeRow(inst); fresh.push(m); }
       return m;
     });
     let at = rowsEl.firstElementChild;
@@ -150,8 +142,9 @@
 
   async function loadAll() {
     const g = ++gen;
-    for (const m of members) { m.times = []; m.viewSet = false; m.snapIn = false; m.view = null; m.out = null; }
+    bus.reset();
     for (const m of members) await load(m, false, g);       // from the store first: instant
+    if (g === gen) bus.settle();                            // the default window over all rows' bars
     await Promise.all(members.map(m => load(m, true, g)));  // then only what is missing
   }
 
@@ -194,7 +187,7 @@
   document.addEventListener('kit:themechange', () => {
     for (const m of members) m.chart.applyOptions(A.chartOptions(true));
     crosshair(hovering);
-    for (const m of members) if (m.out) { m.mainType = null; m.chart.removeSeries(m.main); m.main = null; draw(m, m.out); }
+    for (const m of members) if (m.out && m.main) { m.chart.removeSeries(m.main); m.main = null; m.type = null; draw(m, m.out); }
   });
   showPin();
   build();
