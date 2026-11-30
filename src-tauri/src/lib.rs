@@ -121,8 +121,10 @@ impl Core {
     }
 
     /// Make sure the store covers [from, now] for one instrument and resolution, downloading only what is missing.
-    /// Gaps without a session of the ticker's market are marked covered without a request. A gap at the tail shorter than
-    /// `min_tail` seconds is left to the scheduler. Returns true when new bars arrived.
+    /// Gaps without a session of the ticker's market are marked covered without a request. The tail (the last hour of a
+    /// trading day, see `series::final_until`) is never marked covered, so every refresh downloads it again; a caller's
+    /// tail is skipped when it is shorter than `min_tail` seconds or this key was downloaded less than `min_tail` ago (the
+    /// scheduler passes 0). Returns true when bars arrived.
     async fn ensure(&self, inst: &Instrument, res: Res, from: i64, min_tail: i64) -> anyhow::Result<bool> {
         let now = now();
         let floor = res.provider_window().map(|w| now - w).unwrap_or(0);
@@ -130,27 +132,36 @@ impl Core {
         if a >= now {
             return Ok(false);
         }
-        let guard = self.key_lock(&format!("{}|{}", inst.id, res.key()));
+        let key = format!("{}|{}", inst.id, res.key());
+        let guard = self.key_lock(&key);
         let market = self.market_of(inst).await;
         // the fetch normalises daily bars to this market's session, so it must see the resolved hours
         let resolved = Instrument { market: Some(market.clone()), ..inst.clone() };
         let inst = &resolved;
         let _g = guard.lock().await;
+        let recent = lock(&self.last_ok).get(&key).is_some_and(|&t| now - t < min_tail);
         let mut need = Vec::new();
         for (ga, gb) in self.store.missing(&inst.id, res, a, now) {
             if !market.trading_between(ga, gb) {
                 self.store.add_coverage(&inst.id, res, ga, gb)?;
-            } else if !(gb >= now && gb - ga < min_tail) {
+            } else if !(gb >= now && (gb - ga < min_tail || recent)) {
                 need.push((ga, gb));
             }
         }
         let (Some(first), Some(last)) = (need.first(), need.last()) else { return Ok(false) };
-        // one request from the first gap to the last; start one bar early so the open bar is replaced
-        let (fa, fb) = ((first.0 - res.secs()).max(floor).max(0), last.1);
-        let bars = self.fetch(inst, res, fa, fb).await?;
-        self.store.put(&inst.id, res, &bars)?;
-        self.store.add_coverage(&inst.id, res, fa, fb)?;
-        lock(&self.last_ok).insert(format!("{}|{}", inst.id, res.key()), now);
+        // one request from the first gap to the last, starting one bar early (so the bar that was open is replaced) at a
+        // bar start. Yahoo cuts the first bar of a request short (only trades after the start; even at a bar start some
+        // volume is missing), so the request begins one more bar earlier and that seam bar is dropped
+        let fa = res.normalize((first.0 - res.secs()).max(floor).max(0), &market);
+        let fb = last.1;
+        let mut bars = self.fetch(inst, res, (fa - res.secs()).max(floor).max(0), fb).await?;
+        bars.retain(|b| b.t >= fa);
+        self.store.replace(&inst.id, res, fa, &bars)?;
+        let done = series::final_until(res, &market, &bars, fb, now);
+        if done > fa {
+            self.store.add_coverage(&inst.id, res, fa, done)?;
+        }
+        lock(&self.last_ok).insert(key, now);
         Ok(!bars.is_empty())
     }
 

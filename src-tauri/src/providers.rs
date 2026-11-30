@@ -45,8 +45,12 @@ fn num(v: &Value) -> Option<f64> {
     v.as_f64().filter(|x| x.is_finite())
 }
 
-/// Sort, normalize to bar starts and merge duplicates (Yahoo's live bar can carry the current time).
+/// Sort, normalize to bar starts and merge duplicates (Yahoo's live bar can carry the current time). Yahoo's price-only
+/// placeholder after the close (Xetra's 17:30 auction: one price, no volume) is dropped: no real bar ever replaces it.
 fn tidy(res: Res, m: &Market, mut bars: Vec<Bar>) -> Vec<Bar> {
+    if res != Res::D1 {
+        bars.retain(|b| m.open_at(b.t) || !(b.v == 0.0 && b.o == b.h && b.h == b.l && b.l == b.c));
+    }
     for b in &mut bars {
         b.t = res.normalize(b.t, m);
     }
@@ -940,6 +944,19 @@ pub fn chain(primary: &str, twelve_key: &str) -> Vec<Box<dyn Provider>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn placeholder_after_the_close_is_dropped() {
+        let m = Market::default();
+        let fri = crate::series::session_start(chrono::NaiveDate::from_ymd_opt(2026, 11, 27).unwrap());
+        let real = |t| Bar { t, o: 1.0, h: 2.0, l: 0.5, c: 1.5, v: 10.0 };
+        let flat = |t| Bar { t, o: 3.0, h: 3.0, l: 3.0, c: 3.0, v: 0.0 };
+        // 17:15 real, 17:30 auction placeholder: dropped; a flat bar inside the session (the live price) stays
+        let out = tidy(Res::M15, &m, vec![real(fri + 8 * 3600 + 900), flat(fri + 8 * 3600 + 1800), flat(fri + 3600)]);
+        assert_eq!(out.iter().map(|b| b.t).collect::<Vec<_>>(), [fri + 3600, fri + 8 * 3600 + 900]);
+        // daily bars are never dropped (an index or a quiet day can be flat)
+        assert_eq!(tidy(Res::D1, &m, vec![flat(fri)]).len(), 1);
+    }
 
     fn h(symbol: &str, name: &str, kind: &str, source: &str) -> Hit {
         Hit {

@@ -27,6 +27,14 @@ impl Store {
              CREATE TABLE IF NOT EXISTS coverage(inst TEXT NOT NULL, res TEXT NOT NULL, a INTEGER NOT NULL, b INTEGER NOT NULL,
                PRIMARY KEY(inst, res, a)) WITHOUT ROWID;",
         )?;
+        // version 2: stores from 0.1.0 and earlier hold refreshes that began mid-bar (a truncated bar replaced the full
+        // one), Yahoo placeholders and spans marked stored before the late bars arrived. Intraday bars are deleted (the
+        // provider serves all of them again) and the coverage is forgotten, so every chart downloads its span again;
+        // daily bars stay until `replace` swaps them, so the alerts keep their history.
+        let version: i64 = conn.query_row("PRAGMA user_version", [], |r| r.get(0))?;
+        if version < 2 {
+            conn.execute_batch("DELETE FROM bars WHERE res<>'1d'; DELETE FROM coverage; PRAGMA user_version=2;")?;
+        }
         Ok(Store { conn: Mutex::new(conn), path })
     }
 
@@ -45,10 +53,29 @@ impl Store {
             .unwrap_or_default()
     }
 
-    /// Insert or replace bars (the open tail bar is replaced until its period closes).
+    /// Insert or replace bars; downloads go through `replace`.
+    #[cfg(test)]
     pub fn put(&self, inst: &str, res: Res, bars: &[Bar]) -> anyhow::Result<()> {
         let mut db = self.db();
         let tx = db.transaction()?;
+        {
+            let mut q = tx.prepare_cached("INSERT OR REPLACE INTO bars(inst,res,t,o,h,l,c,v) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)")?;
+            for b in bars {
+                q.execute(params![inst, res.key(), b.t, b.o, b.h, b.l, b.c, b.v])?;
+            }
+        }
+        tx.commit()?;
+        Ok(())
+    }
+
+    /// Store a download that started at `from`: it is the provider's current answer for its span, so stored bars from
+    /// `from` to its last bar that it no longer has (a placeholder, a bar the provider revised away) are deleted first.
+    /// An empty answer changes nothing.
+    pub fn replace(&self, inst: &str, res: Res, from: i64, bars: &[Bar]) -> anyhow::Result<()> {
+        let Some(last) = bars.last() else { return Ok(()) };
+        let mut db = self.db();
+        let tx = db.transaction()?;
+        tx.execute("DELETE FROM bars WHERE inst=?1 AND res=?2 AND t>=?3 AND t<=?4", params![inst, res.key(), from, last.t])?;
         {
             let mut q = tx.prepare_cached("INSERT OR REPLACE INTO bars(inst,res,t,o,h,l,c,v) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)")?;
             for b in bars {
@@ -257,6 +284,42 @@ mod tests {
         s.add_coverage("X", Res::M15, 2000, 3000).unwrap();
         assert_eq!(s.coverage("X", Res::M15), vec![(0, 3000)]);
         assert_eq!(s.missing("X", Res::M15, 0, 5000), vec![(3000, 5000)]);
+        drop(s);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn a_download_replaces_its_span() {
+        let (s, dir) = temp_store("replace");
+        let b = |t, c| Bar { t, o: c, h: c, l: c, c, v: 1.0 };
+        s.put("X", Res::M15, &[b(900, 1.0), b(1800, 1.0), b(2700, 1.0), b(3600, 1.0), b(4500, 1.0)]).unwrap();
+        // the provider now has 1800 revised and no bar at 2700; 900 (before the span) and 4500 (after its last bar) stay
+        s.replace("X", Res::M15, 1800, &[b(1800, 2.0), b(3600, 1.0)]).unwrap();
+        let got: Vec<(i64, f64)> = s.bars("X", Res::M15, 0, 10_000).iter().map(|x| (x.t, x.c)).collect();
+        assert_eq!(got, [(900, 1.0), (1800, 2.0), (3600, 1.0), (4500, 1.0)]);
+        // an empty answer deletes nothing
+        s.replace("X", Res::M15, 0, &[]).unwrap();
+        assert_eq!(s.bars("X", Res::M15, 0, 10_000).len(), 4);
+        drop(s);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn opening_an_old_store_forgets_its_coverage_once() {
+        let (s, dir) = temp_store("migrate");
+        s.add_coverage("X", Res::M15, 0, 900).unwrap();
+        s.put("X", Res::M15, &[bar(900)]).unwrap();
+        s.put("X", Res::D1, &[bar(86_400)]).unwrap();
+        s.db().execute_batch("PRAGMA user_version=1;").unwrap();
+        drop(s);
+        let s = Store::open(dir.join("c.sqlite")).unwrap();
+        assert!(s.coverage("X", Res::M15).is_empty());
+        assert!(s.bars("X", Res::M15, 0, i64::MAX).is_empty());
+        assert_eq!(s.bars("X", Res::D1, 0, i64::MAX).len(), 1);
+        s.add_coverage("X", Res::M15, 0, 900).unwrap();
+        drop(s);
+        let s = Store::open(dir.join("c.sqlite")).unwrap();
+        assert_eq!(s.coverage("X", Res::M15), vec![(0, 900)]);
         drop(s);
         let _ = std::fs::remove_dir_all(dir);
     }

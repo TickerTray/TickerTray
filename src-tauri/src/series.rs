@@ -55,6 +55,38 @@ impl Res {
             _ => t - t.rem_euclid(self.secs()),
         }
     }
+    /// When a bar stops changing: at its period end, or at the session close if that comes first (a daily bar ends
+    /// at the close, a 17:00 hourly bar on Xetra at 17:30).
+    pub fn bar_end(self, t: i64, m: &Market) -> i64 {
+        let end = t + self.secs();
+        match m.session(m.date(t)) {
+            Some((_, close)) if close > t => end.min(close),
+            _ => end,
+        }
+    }
+}
+
+/// Provider data is late (Yahoo's Xetra bars by about 15 minutes) and the open bar still changes, so a download of a
+/// span counts as final only up to this long before now.
+pub const SETTLE: i64 = 3600;
+
+/// How far a download of the span up to `to` may be marked as stored for good: up to `now - SETTLE`, and never past the
+/// start of a returned bar that had not ended by then, so the next refresh downloads that bar again. Without a session
+/// between that point and `to` (evening, weekend) nothing can change any more and the whole span counts.
+pub fn final_until(res: Res, m: &Market, bars: &[Bar], to: i64, now: i64) -> i64 {
+    let cut = now - SETTLE;
+    let mut end = to.min(cut);
+    for b in bars.iter().rev() {
+        if b.t >= end {
+            continue;
+        }
+        if res.bar_end(b.t, m) > cut {
+            end = b.t;
+        } else {
+            break;
+        }
+    }
+    if m.trading_between(end, to) { end } else { to }
 }
 
 /// Where and when a ticker trades: the exchange time zone, the regular session in local minutes, and whether it
@@ -321,6 +353,29 @@ mod tests {
         // 4H blocks start at midnight: 00:00, 04:00, ...
         let bars: Vec<Bar> = (0..8).map(|i| bar(sat_3 - 3 * 3600 + i * 3600, i as f64)).collect();
         assert_eq!(aggregate(&bars, Candle::H4, &c).len(), 2);
+    }
+
+    #[test]
+    fn downloads_count_as_final_only_once_settled() {
+        let x = Market::default();
+        let mon = session_start(NaiveDate::from_ymd_opt(2026, 11, 30).unwrap()); // Monday 09:00
+        let fifteen: Vec<Bar> = (0..4).map(|i| bar(mon + i * 900, 1.0)).collect(); // 09:00 .. 09:45
+        // 10:01 on a trading day: the last hour is downloaded again next time (cut 09:01 falls inside the 09:00 bar)
+        let now = mon + 3600 + 60;
+        assert_eq!(final_until(Res::M15, &x, &fifteen, now, now), mon);
+        // a past span with a later session stays whole
+        assert_eq!(final_until(Res::M15, &x, &fifteen, mon + 3600, mon + 10 * 3600), mon + 3600);
+        // the daily bar stays open until an hour after the close, then the span counts up to the evening
+        let day = [bar(mon, 1.0)];
+        assert_eq!(final_until(Res::D1, &x, &day, mon + 8 * 3600, mon + 8 * 3600), mon);
+        let evening = mon + 10 * 3600; // 19:00
+        assert_eq!(final_until(Res::D1, &x, &day, evening, evening), evening);
+        // the weekend: Friday's bars are final, the whole span to Saturday counts
+        let fri = session_start(NaiveDate::from_ymd_opt(2026, 11, 27).unwrap());
+        let sat = fri + 30 * 3600;
+        assert_eq!(final_until(Res::M15, &x, &[bar(fri + 8 * 3600, 1.0)], sat, sat), sat);
+        // the hourly 17:00 bar ends at the 17:30 close
+        assert_eq!(Res::H1.bar_end(fri + 8 * 3600, &x), fri + 8 * 3600 + 1800);
     }
 
     #[test]
