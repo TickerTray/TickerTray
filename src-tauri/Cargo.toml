@@ -1,6 +1,6 @@
 [package]
 name = "tickertray"
-version = "0.2.0"
+version = "0.3.0"
 description = "Live stock and ETF charts in the system tray, with synced charts and price alerts"
 license = "Apache-2.0"
 edition = "2021"
@@ -21,6 +21,8 @@ tauri-plugin-window-state = "2"
 tauri-plugin-autostart = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-single-instance = "2"
+# signed updates from GitHub Releases (docs/research-auto-update.md)
+tauri-plugin-updater = "2.14"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }

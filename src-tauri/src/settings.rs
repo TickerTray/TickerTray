@@ -186,6 +186,8 @@ pub struct Settings {
     pub widget_pinned: bool,
     pub widget_visible: bool,
     pub first_run: bool,
+    /// "auto" (download in the background, install on restart or quit), "notify" or "off"; this machine only.
+    pub updates: String,
 }
 
 impl Default for Settings {
@@ -208,6 +210,7 @@ impl Default for Settings {
             widget_pinned: false,
             widget_visible: true,
             first_run: true,
+            updates: "auto".into(),
         }
     }
 }

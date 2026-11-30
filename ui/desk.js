@@ -401,6 +401,7 @@
     $('n-desktop').checked = settings.notify_desktop; renderPhone();
     $('d-provider').value = settings.provider; $('d-key').value = settings.twelve_key;
     $('sys-auto').checked = settings.autostart;
+    $('u-mode').value = settings.updates || 'auto';
   }
   const alarmPatch = p => save({ alarms: { ...settings.alarms, ...p } });
   for (const [el, k] of Object.entries(RULES)) $(el).onchange = e => alarmPatch({ [k]: e.target.checked });
@@ -445,6 +446,33 @@
   $('d-key').onchange = e => save({ twelve_key: e.target.value.trim() });
   $('sys-auto').onchange = e => save({ autostart: e.target.checked });
   $('s-refresh').onclick = () => A.invoke('refresh_now');
+
+  // updates: the core checks on its own; this row shows the state and offers the one fitting action
+  let upd = null;
+  const hhmm = t => new Date(t * 1000).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
+  function renderUpdate(v) {
+    if (!v) return;
+    upd = v;
+    const s = v.status, btn = $('u-act');
+    let line = `Version ${v.current}`, label = 'Check now', note = ' ', busy = false, err = '';
+    if (s.state === 'checking') { line += ', checking'; busy = true; }
+    else if (s.state === 'up_to_date') { line += ', up to date'; note = `Checked at ${hhmm(s.checked_at)}`; }
+    else if (s.state === 'downloading') { line = 'Downloading update' + (s.total ? ` (${Math.floor(s.done * 100 / s.total)} %)` : ''); busy = true; }
+    else if (s.state === 'ready') { line = `Version ${s.version} is ready`; label = s.downloaded ? 'Restart now' : 'Install'; note = s.notes || ' '; }
+    else if (s.state === 'failed') { line += ', update failed'; label = 'Try again'; note = 'Could not reach the update server or install the update.'; err = s.message; }
+    $('u-line').textContent = line;
+    btn.textContent = label; btn.disabled = busy;
+    $('u-note').textContent = note; $('u-note').title = err;
+  }
+  $('u-act').onclick = async () => {
+    if (upd?.status.state === 'ready') {
+      $('u-act').disabled = true;
+      try { await A.invoke('update_install'); } catch (e) { renderUpdate(await A.invoke('update_status')); }
+    } else renderUpdate(await A.invoke('update_check'));
+  };
+  $('u-mode').onchange = e => save({ updates: e.target.value });
+  A.listen('update', renderUpdate);
+  A.invoke('update_status').then(renderUpdate);
 
   // settings file: everything but this machine's own choices, for another computer or (later) the phone apps
   const fileStatus = (t, err = '') => { const st = $('f-status'); st.textContent = t || ' '; st.title = err; };

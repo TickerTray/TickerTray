@@ -21,6 +21,13 @@ jobs:
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
+      # the updater installs only a strictly greater version: a tag that differs from Cargo.toml would publish a
+      # release no installed copy ever takes
+      - name: Tag matches the app version
+        if: github.ref_type == 'tag'
+        run: |
+          v=$(grep -m1 '^version' src-tauri/Cargo.toml | cut -d'"' -f2)
+          test "v$v" = "${{ github.ref_name }}" || { echo "tag ${{ github.ref_name }} but Cargo.toml says $v"; exit 1; }
       - name: Linux system packages
         run: |
           sudo apt-get update
@@ -48,6 +55,17 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      # release notes: the commit subjects since the previous tag; the app shows them under "What's new"
+      - name: Release notes
+        id: notes
+        shell: bash
+        run: |
+          prev=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
+          range=${prev:+$prev..}HEAD
+          { echo 'body<<EOF'; git log --no-merges --pretty='- %s' $range | grep -v -i -E '^- (todo|version )' | head -30; echo EOF; } >> "$GITHUB_OUTPUT"
 
       - name: Linux system packages
         if: matrix.os == 'ubuntu-22.04'
@@ -71,16 +89,21 @@ jobs:
 
       - run: npm ci
 
-      # On a tag: build and attach the installers to the release of that tag (created if missing).
+      # On a tag: build, sign the update packages and attach the installers to the release of that tag (created if
+      # missing); each job merges its platforms into the release's latest.json, which installed copies check.
+      # @v0 on purpose: its latest.json links plain github.com downloads, which are not rate-limited like the API.
       - uses: tauri-apps/tauri-action@v0
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
         with:
           args: ${{ matrix.args }}
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: TickerTray ${{ github.ref_name }}
-          releaseBody: Live stock and ETF charts in your system tray. Download the installer for your system below.
+          releaseBody: ${{ steps.notes.outputs.body }}
           releaseDraft: false
+          retryAttempts: 2
 
       - uses: actions/upload-artifact@v4
         with:
@@ -91,3 +114,22 @@ jobs:
             src-tauri/target/**/release/bundle/appimage/*.AppImage
             src-tauri/target/**/release/bundle/deb/*.deb
           if-no-files-found: error
+
+  # After all three systems: the release's latest.json must list every platform with this version, or installed
+  # copies on the missing system would never see the update.
+  verify:
+    needs: bundle
+    if: github.ref_type == 'tag'
+    runs-on: ubuntu-latest
+    steps:
+      - name: latest.json is complete
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download "${{ github.ref_name }}" -R "${{ github.repository }}" -p latest.json
+          want="${GITHUB_REF_NAME#v}"
+          jq -e --arg v "$want" '.version == $v' latest.json
+          for k in windows-x86_64 darwin-aarch64 darwin-x86_64 linux-x86_64; do
+            jq -e --arg k "$k" '.platforms[$k].url and .platforms[$k].signature' latest.json > /dev/null || { echo "missing $k"; exit 1; }
+          done
+          jq '.platforms | keys' latest.json

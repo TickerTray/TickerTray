@@ -9,6 +9,7 @@ mod providers;
 mod series;
 mod settings;
 mod store;
+mod updates;
 
 use alarms::{AlarmEvent, AlarmState};
 use serde::Serialize;
@@ -495,6 +496,26 @@ fn phone_unlink(app: AppHandle, core: State<'_, Core>) -> Result<(), String> {
     })
 }
 
+// ---------------------------------------------------------------- updates
+
+/// Version, update state and the update setting in effect, for the settings panel.
+#[tauri::command]
+fn update_status(app: AppHandle) -> updates::View {
+    updates::view(&app)
+}
+
+/// "Check now": also with scheduled checks off; the answer is the new state.
+#[tauri::command]
+async fn update_check(app: AppHandle) -> updates::View {
+    updates::check(&app, true).await
+}
+
+/// "Restart now": install the waiting update and start the new version.
+#[tauri::command]
+async fn update_install(app: AppHandle) -> Result<(), String> {
+    updates::install(&app).await
+}
+
 // ---------------------------------------------------------------- settings file (another computer, later the phone apps)
 
 /// A file picked in the system dialog, as a local path. The dialog blocks, so it runs off the async workers.
@@ -752,6 +773,7 @@ fn tray_alert(app: &AppHandle, on: bool) {
 fn build_tray(app: &AppHandle, pinned: bool) -> tauri::Result<()> {
     let pin = CheckMenuItem::with_id(app, "pin", "Pin on top", true, pinned, None::<&str>)?;
     let item = |id: &str, text: &str| MenuItem::with_id(app, id, text, true, None::<&str>);
+    let update = item("update", "Check for updates")?;
     let menu = Menu::with_items(
         app,
         &[
@@ -764,10 +786,12 @@ fn build_tray(app: &AppHandle, pinned: bool) -> tauri::Result<()> {
             &item("pauseday", "Pause alerts until tomorrow")?,
             &PredefinedMenuItem::separator(app)?,
             &item("settings", "Settings")?,
+            &update,
             &item("quit", "Quit")?,
         ],
     )?;
     app.manage(TrayPin(pin));
+    app.manage(updates::TrayUpdate(update));
     let icon = app.default_window_icon().cloned().ok_or_else(|| tauri::Error::AssetNotFound("icon".into()))?;
     TrayIconBuilder::with_id("main")
         .icon(icon)
@@ -790,7 +814,25 @@ fn build_tray(app: &AppHandle, pinned: bool) -> tauri::Result<()> {
                     *lock(&core.paused_until) = tomorrow - 2 * 3600; // 07:00 Berlin
                 }
                 "settings" => show_desk(app, None, true),
-                "quit" => app.exit(0),
+                // ready: restart into the new version; otherwise check now (the entry shows the result)
+                "update" => {
+                    let a = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        if matches!(updates::view(&a).status, updates::Status::Ready { .. }) {
+                            let _ = updates::install(&a).await;
+                        } else {
+                            updates::check(&a, true).await;
+                        }
+                    });
+                }
+                // a downloaded update installs on the way out, so the next start runs the new version
+                "quit" => {
+                    let a = app.clone();
+                    tauri::async_runtime::spawn(async move {
+                        updates::install_on_quit(&a).await;
+                        a.exit(0);
+                    });
+                }
                 _ => {}
             }
         })
@@ -965,6 +1007,8 @@ pub fn run() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
+        .manage(updates::Updates::default())
         .setup(|app| {
             // folder names: no spaces or hyphens (owner rule for file names)
             let config_dir = app.path().config_dir()?.join("TickerTray");
@@ -1016,6 +1060,7 @@ pub fn run() {
             spawn_housekeeping(app.handle());
             tauri::async_runtime::spawn(scheduler(app.handle().clone()));
             tauri::async_runtime::spawn(pointer_watch(app.handle().clone()));
+            tauri::async_runtime::spawn(updates::run(app.handle().clone()));
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -1058,6 +1103,9 @@ pub fn run() {
             phone_unlink,
             export_settings,
             import_settings,
+            update_status,
+            update_check,
+            update_install,
             isins_in,
             search_list,
             win_pin,
