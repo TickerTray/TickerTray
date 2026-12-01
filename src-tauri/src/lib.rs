@@ -242,11 +242,39 @@ fn save_settings(app: AppHandle, core: State<'_, Core>, mut settings: Settings) 
     }
     // the core owns "Recently removed": re-added ids leave it, tickers dropped by this save join it
     settings.keep_removed_from(&old, now());
+    // each window's candle size and range change only through set_view: a page's older copy must not undo the other
+    // window's choice
+    settings.default_candle = old.default_candle.clone();
+    settings.desk_range = old.desk_range.clone();
+    settings.widget_candle = old.widget_candle.clone();
     settings::save(&core.config_dir, &settings).map_err(|e| e.to_string())?;
     *lock(&core.settings) = settings.clone();
     let _ = app.emit("settings", settings);
     core.wake.notify_one();
     Ok(())
+}
+
+/// One window's chart view: the desk's candle size and range, or the widget's candle size. Unknown values are refused.
+#[tauri::command]
+fn set_view(app: AppHandle, core: State<'_, Core>, desk_candle: Option<String>, desk_range: Option<String>, widget_candle: Option<String>) -> Result<(), String> {
+    let ok = |v: &Option<String>, list: &[&str]| v.as_deref().is_none_or(|v| list.contains(&v));
+    if !ok(&desk_candle, settings::CANDLES) || !ok(&widget_candle, settings::CANDLES) || !ok(&desk_range, settings::RANGES) {
+        return Err("unknown candle size or range".into());
+    }
+    update_settings(&app, &core, "", |s| {
+        let before = (s.default_candle.clone(), s.desk_range.clone(), s.widget_candle.clone());
+        if let Some(v) = desk_candle {
+            s.default_candle = v;
+        }
+        if let Some(v) = desk_range {
+            s.desk_range = v;
+        }
+        if let Some(v) = widget_candle {
+            s.widget_candle = v;
+        }
+        before != (s.default_candle.clone(), s.desk_range.clone(), s.widget_candle.clone())
+    })
+    .or_else(|e| if e.is_empty() { Ok(()) } else { Err(e) })
 }
 
 /// Apply a change to the core's settings, save them and tell every window. `change` returns false (with nothing
@@ -1118,6 +1146,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             get_settings,
             save_settings,
+            set_view,
             presets,
             search,
             get_series,

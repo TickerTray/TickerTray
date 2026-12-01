@@ -2,8 +2,13 @@
 (async () => {
   const A = App;
   let settings = await A.invoke('get_settings');
-  let candle = settings.default_candle || '1H';
-  let range = Object.keys(A.RANGES).filter(r => A.RANGES[r][1] === candle && A.RANGES[r][0] <= A.CAP[candle]).at(-1) || '1M';
+  // the desk opens on its own last candle size and range (the widget keeps its own)
+  const fitRange = c => Object.keys(A.RANGES).filter(r => A.RANGES[r][1] === c && A.RANGES[r][0] <= A.CAP[c]).at(-1) || '1M';
+  const viewOf = s => {
+    const c = A.CANDLES.includes(s.default_candle) ? s.default_candle : '1H';
+    return [c, A.RANGES[s.desk_range] && A.RANGES[s.desk_range][0] <= A.CAP[c] ? s.desk_range : fitRange(c)];
+  };
+  let [candle, range] = viewOf(settings);
   let unread = new Set();
   const IND = ['SMA 50', 'SMA 200', 'Bollinger', 'RSI', 'Volume'];
   const bus = A.makeGroup(times => A.windowFor(times, A.RANGES[range][0]));
@@ -230,16 +235,19 @@
     candle = v;
     if (A.RANGES[range][0] > A.CAP[v]) { range = Object.keys(A.RANGES).filter(r => A.RANGES[r][0] <= A.CAP[v]).at(-1); A.press(rangeEl, range); }
     const keep = win && { from: Math.max(win.from, win.to - A.CAP[v] * 86400), to: win.to };
+    saveView();
     loadAll(keep);
   });
   A.seg(rangeEl, Object.keys(A.RANGES), range, v => {
     range = v;
     const days = A.RANGES[v][0];
-    if (days <= A.CAP[candle]) { applyRange(); return; }
+    if (days <= A.CAP[candle]) { saveView(); applyRange(); return; }
     candle = A.CANDLES.find(c => A.CAP[c] >= days);
     A.press(tfEl, candle);
+    saveView();
     loadAll();
   });
+  const saveView = () => A.invoke('set_view', { deskCandle: candle, deskRange: range }).catch(e => console.warn(e));
   // Link toggle: pressed while every chart is linked. Click: link all (each snaps to the group) or let every chart move alone.
   function setLinked(m, on) {
     m.linked = on;
@@ -313,10 +321,19 @@
     else if (was && (panel.contains(document.activeElement) || document.activeElement === document.body)) tog.focus();
   }
   tog.onclick = () => open(!isOpen());
+  /** Calm scrollbar (app.css .sb-calm): the thumb shows while scrolling and with the pointer near the scrollbar. */
+  function calmScrollbar(el, scroller, rightEdge) {
+    let t = 0;
+    el.classList.add('sb-calm');
+    scroller.addEventListener('scroll', () => { el.classList.add('sb-on'); clearTimeout(t); t = setTimeout(() => el.classList.remove('sb-on'), 1200); }, { passive: true });
+    el.addEventListener('pointermove', e => el.classList.toggle('sb-near', rightEdge() - e.clientX < 24), { passive: true });
+    el.addEventListener('pointerleave', () => el.classList.remove('sb-near'));
+  }
+  calmScrollbar(document.documentElement, window, () => document.documentElement.clientWidth + 14);
+  calmScrollbar(panel, panel, () => panel.getBoundingClientRect().right);
   document.documentElement.style.setProperty('--header-h', document.querySelector('.site-header').offsetHeight + 'px');
 
   A.seg(document.getElementById('p-refresh'), ['auto', '1m', '5m', '15m', '1h'], settings.refresh, v => save({ refresh: v }), { auto: 'Auto', '1m': '1 min', '5m': '5 min', '15m': '15 min', '1h': '1 h' });
-  A.seg(document.getElementById('p-tf'), A.CANDLES, settings.default_candle, v => save({ default_candle: v }));
   A.seg(document.getElementById('p-type'), ['candles', 'line', 'area'], settings.chart_type, v => { save({ chart_type: v }); for (const m of members) if (m.out) draw(m, m.out); }, { candles: 'Candles', line: 'Line', area: 'Area' });
 
   // tickers: remove (at once, with Undo for 6 s), reorder by drag or Alt+Up/Down, price alert per ticker
@@ -586,7 +603,14 @@
     if (s.ntfy !== prev.ntfy || s.ntfy_url !== prev.ntfy_url) renderPhone();
     // choices changed outside this page (an imported settings file): every control shows the new value
     if (!same(s.alarms, prev.alarms) || s.notify_desktop !== prev.notify_desktop || s.provider !== prev.provider || s.twelve_key !== prev.twelve_key || s.autostart !== prev.autostart) bindAlarms();
-    A.press($('p-refresh'), s.refresh); A.press($('p-tf'), s.default_candle); A.press($('p-type'), s.chart_type);
+    A.press($('p-refresh'), s.refresh); A.press($('p-type'), s.chart_type);
+    // the desk's view changed outside this page (an imported settings file): the toolbar follows
+    const [c, r] = viewOf(s);
+    if (c !== candle || r !== range) {
+      const recandle = c !== candle;
+      candle = c; range = r; A.press(tfEl, candle); A.press(rangeEl, range);
+      if (recandle) loadAll(); else applyRange();
+    }
     const indChanged = !same(s.indicators, prev.indicators);
     if (indChanged) { for (const l of indList.querySelectorAll('label')) l.querySelector('input').checked = s.indicators.includes(l.querySelector('.ms-name').textContent); indSummary(); }
     if (indChanged || s.chart_type !== prev.chart_type) for (const m of members) if (m.out) draw(m, m.out);

@@ -170,7 +170,10 @@ pub struct Settings {
     pub removed: Vec<Removed>,
     /// "auto", "1m", "5m", "15m" or "1h".
     pub refresh: String,
+    /// The chart desk's candle size and range, and the widget's candle size: each window's own last choice, kept
+    /// across restarts and never shared between the two. Only `set_view` changes them (a window's full save cannot).
     pub default_candle: String,
+    pub desk_range: String,
     pub widget_candle: String,
     /// "candles", "line" or "area".
     pub chart_type: String,
@@ -197,6 +200,7 @@ impl Default for Settings {
             removed: Vec::new(),
             refresh: "auto".into(),
             default_candle: "1H".into(),
+            desk_range: "1M".into(),
             widget_candle: "1H".into(),
             chart_type: "candles".into(),
             indicators: vec!["SMA 50".into(), "RSI".into(), "Volume".into()],
@@ -267,6 +271,10 @@ impl Settings {
 
 // ---------------------------------------------------------------- settings file for another machine or platform
 
+/// Candle sizes and desk ranges the windows offer (ui/common.js CANDLES and RANGES).
+pub const CANDLES: &[&str] = &["5m", "15m", "1H", "4H", "1D", "1W"];
+pub const RANGES: &[&str] = &["1D", "1W", "1M", "3M", "1Y", "5Y"];
+
 /// Marks a TickerTray settings file.
 pub const FILE_FORMAT: &str = "tickertray-settings";
 /// Version of the file layout; a newer file still loads every field this version knows.
@@ -289,6 +297,7 @@ pub struct Portable {
     pub alarms: Alarms,
     pub refresh: String,
     pub default_candle: String,
+    pub desk_range: String,
     pub widget_candle: String,
     pub chart_type: String,
     pub indicators: Vec<String>,
@@ -316,6 +325,7 @@ impl Settings {
             alarms: self.alarms.clone(),
             refresh: self.refresh.clone(),
             default_candle: self.default_candle.clone(),
+            desk_range: self.desk_range.clone(),
             widget_candle: self.widget_candle.clone(),
             chart_type: self.chart_type.clone(),
             indicators: self.indicators.clone(),
@@ -335,6 +345,7 @@ impl Settings {
         self.alarms = p.alarms;
         self.refresh = p.refresh;
         self.default_candle = p.default_candle;
+        self.desk_range = p.desk_range;
         self.widget_candle = p.widget_candle;
         self.chart_type = p.chart_type;
         self.indicators = p.indicators;
@@ -362,8 +373,8 @@ pub fn parse_portable(text: &str) -> anyhow::Result<Portable> {
     p.instruments.retain(|i| !i.id.trim().is_empty() && !i.yahoo.trim().is_empty() && seen.insert(i.id.clone()));
     let d = Settings::default();
     let pick = |v: &str, ok: &[&str], fallback: &str| if ok.contains(&v) { v.to_string() } else { fallback.to_string() };
-    const CANDLES: &[&str] = &["5m", "15m", "1H", "4H", "1D", "1W"];
     p.default_candle = pick(&p.default_candle, CANDLES, &d.default_candle);
+    p.desk_range = pick(&p.desk_range, RANGES, &d.desk_range);
     p.widget_candle = pick(&p.widget_candle, CANDLES, &d.widget_candle);
     p.chart_type = pick(&p.chart_type, &["candles", "line", "area"], &d.chart_type);
     p.refresh = pick(&p.refresh, &["auto", "1m", "5m", "15m", "1h"], &d.refresh);
@@ -524,7 +535,7 @@ mod tests {
         let p = parse_portable(&serde_json::to_string(&s).unwrap()).unwrap();
         assert_eq!((p.chart_type.as_str(), p.instruments.len()), ("line", DEFAULT_COUNT));
         // unknown choices fall back, broken tickers and repeats go, prices of missing tickers go
-        let odd = r#"{"format": "tickertray-settings", "version": 7, "widget_candle": "2m", "chart_type": "pie",
+        let odd = r#"{"format": "tickertray-settings", "version": 7, "widget_candle": "2m", "chart_type": "pie", "desk_range": "2Y",
             "indicators": ["RSI", "MACD"], "alarms": {"savings_day": 40, "levels": {"GONE": 5, "A": {"above": 2}}},
             "instruments": [{"id": "A", "isin": null, "name": "a", "full": "a", "yahoo": "A.DE"},
                             {"id": "A", "isin": null, "name": "a2", "full": "a2", "yahoo": "A2.DE"},
@@ -532,7 +543,7 @@ mod tests {
             "future_field": true}"#;
         let p = parse_portable(odd).unwrap();
         assert_eq!(p.instruments.iter().map(|i| i.name.as_str()).collect::<Vec<_>>(), ["a"]);
-        assert_eq!((p.widget_candle.as_str(), p.chart_type.as_str()), ("1H", "candles"));
+        assert_eq!((p.widget_candle.as_str(), p.chart_type.as_str(), p.desk_range.as_str()), ("1H", "candles", "1M"));
         assert_eq!(p.indicators, ["RSI"]);
         assert_eq!(p.alarms.savings_day, 28);
         assert_eq!(p.alarms.levels.keys().collect::<Vec<_>>(), ["A"]);

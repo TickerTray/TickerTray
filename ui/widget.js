@@ -163,8 +163,7 @@
   A.seg(document.getElementById('w-tf'), A.CANDLES, candle, async v => {
     const win = bus.visible();
     candle = v;
-    settings = { ...settings, widget_candle: v };
-    A.invoke('save_settings', { settings });
+    A.invoke('set_view', { widgetCandle: v }).catch(e => console.warn(e));   // the widget's own choice, kept across restarts
     await loadAll(win && { from: Math.max(win.from, win.to - A.CAP[v] * 86400), to: win.to });
   });
   const pin = document.getElementById('w-pin');

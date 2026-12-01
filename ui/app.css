@@ -87,6 +87,14 @@ main { margin-inline: var(--space); padding: 0 0 var(--space); }
 .hint { font-size: .74rem; color: var(--quiet); }
 .hint a { color: var(--accent); }
 
+/* Calm scrollbars on the desk page and the settings panel (owner: the kit's always-on thumb was too present). The
+   kit's 14 px gutter stays, so nothing moves; the thumb is invisible at rest, a thin line while scrolling or with the
+   pointer near the right edge (sb-on, sb-near: desk.js), full width and darker under the pointer. */
+.sb-calm::-webkit-scrollbar-thumb { background-color: transparent; border-width: 5px; }
+.sb-calm.sb-on::-webkit-scrollbar-thumb { background-color: var(--dim); }
+.sb-calm.sb-near::-webkit-scrollbar-thumb { background-color: var(--dim); border-width: 3px; }
+.sb-calm::-webkit-scrollbar-thumb:hover, .sb-calm::-webkit-scrollbar-thumb:active { background-color: var(--quiet); border-width: 3px; }
+
 /* settings panel: covers the whole chart area under the header while open; the charts stay underneath unchanged.
    One readable column, two on wide windows. */
 .panel-side { position: fixed; top: var(--header-h, 3.4rem); left: 0; right: 0; bottom: 0; box-sizing: border-box; padding: var(--space) var(--space) calc(var(--space) * 3);
