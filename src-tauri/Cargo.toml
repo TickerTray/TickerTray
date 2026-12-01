@@ -38,9 +38,11 @@ getrandom = "0.3"
 [profile.dev]
 debug = "line-tables-only"
 
+# Thin LTO with parallel code units: the release build takes minutes less (CI and local) for a slightly bigger binary
+# than full LTO with one unit (owner, 2026-12-01: release builds must be fast).
 [profile.release]
-codegen-units = 1
-lto = true
+codegen-units = 16
+lto = "thin"
 opt-level = "s"
 panic = "abort"
 strip = true

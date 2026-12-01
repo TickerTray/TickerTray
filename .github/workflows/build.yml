@@ -1,28 +1,35 @@
-# Windows, macOS and Linux builds. Runs on a version tag (v0.1.0) or when started by hand: Windows minutes count
-# twice, macOS ten times against the quota. A tag run also publishes a GitHub Release with the installers, which the
-# website's download buttons link to.
+# Windows, macOS and Linux builds. A version tag (v0.4.2) builds and publishes a GitHub Release with the installers
+# and the updater's latest.json. A push to main that changes the dependencies (or this file) builds without releasing,
+# to keep the build cache warm; it can also be started by hand. Windows minutes count twice, macOS ten times.
 #
-# Rust compiles native code per operating system, so a compiled core cannot be shared between them. What is shared:
-#   1. core: one cheap Linux job checks and tests the whole Rust core (store, gap filling, candles, alarms) once.
-#   2. bundle: per OS only the release build and installer, started only when the core passed. Each OS keeps its own
-#      build cache, so later runs recompile only the app crate, not the dependencies.
+# Speed (2026-12-01, 21 min per release before):
+#   1. The Rust build cache is saved only on main. GitHub keeps caches per branch or tag, and a tag run can read the
+#      cache of main but not of an earlier tag, so tag runs used to compile all dependencies every time.
+#   2. Nothing waits: the release is created by a 15-second job, the tests run next to the builds, and only the final
+#      check needs everything.
+#   3. macOS builds Apple silicon and Intel in two parallel jobs instead of one universal build after the other.
+#   4. The release profile uses thin LTO (src-tauri/Cargo.toml).
 name: build
 
 on:
   workflow_dispatch:
   push:
     tags: ['v*']
+    branches: [main]
+    paths: ['src-tauri/Cargo.lock', 'src-tauri/Cargo.toml', '.github/workflows/build.yml']
 
 permissions:
   contents: write
 
 jobs:
-  core:
-    runs-on: ubuntu-22.04
+  # The release exists before any build finishes: when the build jobs each created it, two did so in the same second
+  # and made two releases with the same tag (v0.4.0), and latest.json lost a system.
+  release:
+    runs-on: ubuntu-latest
     outputs:
       notes: ${{ steps.notes.outputs.body }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       # the updater installs only a strictly greater version: a tag that differs from Cargo.toml would publish a
@@ -32,17 +39,13 @@ jobs:
         run: |
           v=$(grep -m1 '^version' src-tauri/Cargo.toml | cut -d'"' -f2)
           test "v$v" = "${{ github.ref_name }}" || { echo "tag ${{ github.ref_name }} but Cargo.toml says $v"; exit 1; }
-
       # release notes: the commit subjects since the previous tag; the app shows them under "What's new"
       - name: Release notes
         id: notes
         run: |
           prev=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
           range=${prev:+$prev..}HEAD
-          { echo 'body<<EOF'; git log --no-merges --pretty='- %s' $range | grep -v -i -E '^- (todo|version )' | head -30; echo EOF; } >> "$GITHUB_OUTPUT"
-
-      # One release, created here before the three build jobs: when they each created it, two finished in the same
-      # second and made two releases with the same tag (v0.4.0), and the updater's latest.json lost a system.
+          { echo 'body<<EOF'; git log --no-merges --pretty='- %s' $range | grep -v -i -E '^- (todo|version |lessons)' | head -30; echo EOF; } >> "$GITHUB_OUTPUT"
       - name: Create the release
         if: github.ref_type == 'tag'
         env:
@@ -51,6 +54,12 @@ jobs:
         run: |
           gh release view "${{ github.ref_name }}" > /dev/null 2>&1 || \
             gh release create "${{ github.ref_name }}" --verify-tag --title "TickerTray ${{ github.ref_name }}" --notes "$NOTES"
+
+  # Unit tests of the whole Rust core, next to the builds; the final check needs them.
+  tests:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
       - name: Linux system packages
         run: |
           sudo apt-get update
@@ -59,50 +68,59 @@ jobs:
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Unit tests of the core
         working-directory: src-tauri
         run: cargo test --lib
 
   bundle:
-    needs: core
+    needs: release
     strategy:
       fail-fast: false
       matrix:
         include:
           - os: windows-latest
+            target: x86_64-pc-windows-msvc
             args: --bundles nsis
-          - os: macos-latest
-            args: --target universal-apple-darwin
           - os: ubuntu-22.04
+            target: x86_64-unknown-linux-gnu
             args: --bundles appimage,deb
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            args: --target aarch64-apple-darwin
+          - os: macos-latest
+            target: x86_64-apple-darwin
+            args: --target x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
 
       - name: Linux system packages
-        if: matrix.os == 'ubuntu-22.04'
+        if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
 
       - uses: dtolnay/rust-toolchain@stable
         with:
-          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+          targets: ${{ matrix.target }}
 
+      # one cache per system and chip, saved on main only (see the top of this file)
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
-          key: bundle
+          key: bundle-${{ matrix.target }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - run: npm ci
 
-      # On a tag: build, sign the update packages and attach the installers to the release of that tag (created if
-      # missing); each job merges its platforms into the release's latest.json, which installed copies check.
+      # On a tag: build, sign the update packages and attach the installers to the release; each job merges its
+      # platforms into the release's latest.json, which installed copies check. On main: build only (warms the cache).
       # @v0 on purpose: its latest.json links plain github.com downloads, which are not rate-limited like the API.
       - uses: tauri-apps/tauri-action@v0
         env:
@@ -113,24 +131,14 @@ jobs:
           args: ${{ matrix.args }}
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: TickerTray ${{ github.ref_name }}
-          releaseBody: ${{ needs.core.outputs.notes }}   # also the "notes" of latest.json
+          releaseBody: ${{ needs.release.outputs.notes }}   # also the "notes" of latest.json
           releaseDraft: false
           retryAttempts: 2
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: TickerTray-${{ runner.os }}
-          path: |
-            src-tauri/target/**/release/bundle/nsis/*.exe
-            src-tauri/target/**/release/bundle/dmg/*.dmg
-            src-tauri/target/**/release/bundle/appimage/*.AppImage
-            src-tauri/target/**/release/bundle/deb/*.deb
-          if-no-files-found: error
-
-  # After all three systems: the release's latest.json must list every platform with this version, or installed
+  # After all builds and the tests: the release's latest.json must list every platform with this version, or installed
   # copies on the missing system would never see the update.
   verify:
-    needs: bundle
+    needs: [bundle, tests]
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:

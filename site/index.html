@@ -244,13 +244,15 @@ showShots();
   const ua = navigator.userAgent, plat = (navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || '';
   const os = /Mac/i.test(plat) || /Mac OS X/.test(ua) ? 'mac' : /Linux|X11/i.test(plat + ua) && !/Android/i.test(ua) ? 'linux' : /Win/i.test(plat + ua) ? 'win' : null;
   const name = { win: 'Windows', mac: 'macOS', linux: 'Linux' };
-  const pick = { win: a => /setup\.exe$/i.test(a), mac: a => /\.dmg$/i.test(a), linux: a => /\.AppImage$/i.test(a) };
+  // macOS: the Apple silicon disk image first (most Macs since 2020; Intel Macs find theirs on the releases page),
+  // then any disk image (older releases had one universal file)
+  const pick = { win: [/setup\.exe$/i], mac: [/aarch64\.dmg$/i, /\.dmg$/i], linux: [/\.AppImage$/i] };
   if (os) document.getElementById('dl-label').textContent = `Download for ${name[os]}`;
   try {
     const r = await fetch('https://api.github.com/repos/TickerTray/TickerTray/releases/latest', { headers: { Accept: 'application/vnd.github+json' } });
     if (!r.ok) return;
     const rel = await r.json();
-    const asset = k => (rel.assets || []).find(a => pick[k](a.name));
+    const asset = k => pick[k].map(re => (rel.assets || []).find(a => re.test(a.name))).find(Boolean);
     for (const a of document.querySelectorAll('[data-os]')) { const x = asset(a.dataset.os); if (x) a.href = x.browser_download_url; }
     const mine = os && asset(os);
     if (mine) document.getElementById('dl').href = mine.browser_download_url;
