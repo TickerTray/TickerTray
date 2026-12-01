@@ -172,20 +172,48 @@
       const ts = chart.timeScale();
       const xa = ts.timeToCoordinate(a.t), xb = ts.timeToCoordinate(b.t), ya = series.priceToCoordinate(a.p), yb = series.priceToCoordinate(b.p);
       if ([xa, xb, ya, yb].some(v => v == null)) return;
-      const up = b.p >= a.p, c = col(up ? '--up' : '--down');
-      const bars = (m.bars || []).filter(x => x.t > Math.min(a.t, b.t) && x.t <= Math.max(a.t, b.t)).length;
-      const ch = (b.p / a.p - 1) * 100, diff = b.p - a.p;
-      const text = `${pct(ch)}   ${diff >= 0 ? '+' : ''}${num(diff)}   ${bars} ${bars === 1 ? 'bar' : 'bars'}, ${fmtSpan(Math.abs(b.t - a.t))}`;
-      target.useMediaCoordinateSpace(({ context: g }) => {
+      // TradingView's look: blue when the price rose, red when it fell; a light box without border, a vertical and a
+      // horizontal arrow through its middle pointing to the end point, and a solid label with three centred lines
+      // (change with percent and ticks, bars and time, volume) above the box when up, below it when down
+      const up = b.p >= a.p, c = up ? 'rgb(41, 98, 255)' : 'rgb(242, 54, 69)';
+      const lo = Math.min(a.t, b.t), hi = Math.max(a.t, b.t);
+      const inside = (m.bars || []).filter(x => x.t > lo && x.t <= hi);
+      const vol = inside.reduce((s, x) => s + (x.v || 0), 0);
+      const diff = b.p - a.p, ch = (b.p / a.p - 1) * 100, ticks = Math.round(diff / .01);
+      // as TradingView writes it: a plain minus, bars and time negative when measured backwards, "Vol 3.63 M"
+      const sign = v => (v < 0 ? '-' : '');
+      const back = b.t < a.t ? '-' : '';
+      const short = v => v >= 1e9 ? num(v / 1e9) + ' B' : v >= 1e6 ? num(v / 1e6) + ' M' : v >= 1e3 ? num(v / 1e3) + ' K' : Math.round(v).toString();
+      const lines = [
+        `${sign(diff)}${num(Math.abs(diff))} (${sign(ch)}${num(Math.abs(ch))}%) ${sign(ticks)}${Math.abs(ticks).toLocaleString()}`,
+        `${back}${inside.length} ${inside.length === 1 ? 'bar' : 'bars'}, ${back}${fmtSpan(hi - lo)}`,
+        `Vol ${short(vol)}`,
+      ];
+      target.useMediaCoordinateSpace(({ context: g, mediaSize }) => {
         const x0 = Math.min(xa, xb), y0 = Math.min(ya, yb), w = Math.abs(xb - xa), h = Math.abs(yb - ya);
-        g.fillStyle = alpha(c, .14); g.fillRect(x0, y0, w, h);
+        const mx = x0 + w / 2, my = y0 + h / 2;
+        g.fillStyle = alpha(c, .2); g.fillRect(x0, y0, w, h);
+        const arrow = (x1, y1, x2, y2) => {
+          g.beginPath(); g.moveTo(x1, y1); g.lineTo(x2, y2); g.stroke();
+          const len = Math.hypot(x2 - x1, y2 - y1);
+          if (len < 8) return;
+          const ux = (x2 - x1) / len, uy = (y2 - y1) / len, s = 5;
+          g.beginPath(); g.moveTo(x2 - ux * s - uy * s, y2 - uy * s + ux * s); g.lineTo(x2, y2); g.lineTo(x2 - ux * s + uy * s, y2 - uy * s - ux * s); g.stroke();
+        };
         g.strokeStyle = c; g.lineWidth = 1;
-        g.beginPath(); g.moveTo(xa, ya); g.lineTo(xa, yb); g.moveTo(xa, yb); g.lineTo(xb, yb); g.stroke();   // the up or down leg
-        g.font = '500 12px "DM Sans", sans-serif';
-        const tw = g.measureText(text).width + 16, th = 24;
-        const lx = Math.max(2, x0 + w / 2 - tw / 2), ly = up ? Math.max(2, y0 - th - 6) : y0 + h + 6;
-        g.fillStyle = c; g.beginPath(); g.roundRect(lx, ly, tw, th, 6); g.fill();
-        g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(text, lx + 8, ly + th / 2 + .5);
+        arrow(mx, ya, mx, yb);   // price: from the start price to the end price
+        arrow(xa, my, xb, my);   // time: from the start to the end
+        g.font = '13px -apple-system, "Segoe UI", "DM Sans", sans-serif';
+        const lh = 22, padX = 14, padY = 9, gap = 14;
+        const tw = Math.max(...lines.map(l => g.measureText(l).width)) + 2 * padX, th = lines.length * lh + 2 * padY;
+        // above the box when up, below when down; the other side when that side has no room; always inside the pane
+        const above = y0 - th - gap, below = y0 + h + gap, H = mediaSize.height, W = mediaSize.width;
+        let ly = up ? (above >= 2 ? above : below) : (below + th <= H - 2 ? below : above);
+        ly = Math.max(2, Math.min(ly, H - th - 2));
+        const lx = Math.max(2, Math.min(mx - tw / 2, W - tw - 2));
+        g.fillStyle = c; g.beginPath(); g.roundRect(lx, ly, tw, th, 5); g.fill();
+        g.fillStyle = '#fff'; g.textAlign = 'center'; g.textBaseline = 'middle';
+        lines.forEach((l, i) => g.fillText(l, lx + tw / 2, ly + padY + lh * i + lh / 2));
       });
     }
   }
