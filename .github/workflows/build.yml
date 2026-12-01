@@ -1,15 +1,11 @@
-# Windows, macOS and Linux builds. A version tag (v0.4.2) builds and publishes a GitHub Release with the installers
-# and the updater's latest.json. A push to main that changes the dependencies (or this file), a weekly schedule and a
-# start by hand build without releasing, to keep the build cache warm. The repository is public, so the minutes are
-# free on all three systems.
-#
-# Cache upkeep: GitHub deletes cache entries unused for 7 days, and a new Rust release (every 6 weeks) changes the
-# cache key. The weekly run on main keeps every entry alive and rebuilds it for a new Rust, so a release always finds
-# a warm cache.
+# Windows, macOS and Linux builds and the GitHub Release. Runs only on a version tag (owner, 2026-12-01: a tag is
+# pushed only to release). The repository is public, so the minutes are free on all three systems.
 #
 # Speed (2026-12-01, 21 min per release before):
-#   1. The Rust build cache is saved only on main. GitHub keeps caches per branch or tag, and a tag run can read the
-#      cache of main but not of an earlier tag, so tag runs used to compile all dependencies every time.
+#   1. Build cache: a tag run can read the cache of main but neither save one others can use nor read an earlier tag's.
+#      The runs read the cache that main saved on 2026-12-01 (rust-cache restores the closest older entry when the
+#      dependencies change). GitHub deletes it after 7 days without a release; the next release then compiles
+#      everything once (about 6 to 8 min per system) and runs on without a cache.
 #   2. Nothing waits: the release is created by a 15-second job and the builds start right after it. The core tests
 #      run locally before the tag, not here.
 #   3. macOS builds Apple silicon and Intel in two parallel jobs instead of one universal build after the other.
@@ -17,13 +13,8 @@
 name: build
 
 on:
-  workflow_dispatch:
   push:
     tags: ['v*']
-    branches: [main]
-    paths: ['src-tauri/Cargo.lock', 'src-tauri/Cargo.toml', '.github/workflows/build.yml']
-  schedule:
-    - cron: '17 3 * * 1'   # Mondays 03:17 UTC: keeps the build cache of main alive and current
 
 permissions:
   contents: write
@@ -52,7 +43,7 @@ jobs:
         run: |
           prev=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
           range=${prev:+$prev..}HEAD
-          { echo 'body<<EOF'; git log --no-merges --pretty='- %s' $range | grep -v -i -E '^- (todo|version |lessons)|\[skip ci\]' | head -30; echo EOF; } >> "$GITHUB_OUTPUT"
+          { echo 'body<<EOF'; git log --no-merges --pretty='- %s' $range | grep -v -i -E '^- (todo|version |lessons|ci:|docs:)|\[skip ci\]' | head -30; echo EOF; } >> "$GITHUB_OUTPUT"
       - name: Create the release
         if: github.ref_type == 'tag'
         env:
@@ -102,17 +93,17 @@ jobs:
         with:
           targets: ${{ matrix.target }}
 
-      # one cache per system and chip, saved on main only (see the top of this file)
+      # one cache per system and chip, read only: a tag's own cache could not be read by the next tag (top of this file)
       - uses: swatinem/rust-cache@v2
         with:
           workspaces: src-tauri
           key: bundle-${{ matrix.target }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: false
 
       - run: npm ci
 
-      # On a tag: build, sign the update packages and attach the installers to the release; each job merges its
-      # platforms into the release's latest.json, which installed copies check. On main: build only (warms the cache).
+      # Build, sign the update packages and attach the installers to the release; each job merges its platforms into
+      # the release's latest.json, which installed copies check.
       # @v0 on purpose: its latest.json links plain github.com downloads, which are not rate-limited like the API.
       - uses: tauri-apps/tauri-action@v0
         env:
