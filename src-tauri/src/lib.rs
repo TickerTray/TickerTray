@@ -185,6 +185,12 @@ impl Core {
 }
 
 #[derive(Serialize)]
+struct Perf {
+    label: &'static str,
+    pct: Option<f64>,
+}
+
+#[derive(Serialize)]
 struct SeriesOut {
     id: String,
     candle: String,
@@ -195,6 +201,8 @@ struct SeriesOut {
     bb_lo: Vec<Option<f64>>,
     rsi: Vec<Option<f64>>,
     prev_close: Option<f64>,
+    /// Change in percent over 1D, 1W, 1M and 1Y from the daily closes (`indicators::performance`).
+    perf: Vec<Perf>,
     /// ISO currency of the prices ("EUR", "USD"); empty while unknown
     currency: String,
     last_fetch: Option<i64>,
@@ -353,8 +361,9 @@ fn get_series(core: State<'_, Core>, id: String, candle: String, window: Option<
     let bars = aggregate(&raw, c, &market);
     let closes: Vec<f64> = bars.iter().map(|b| b.c).collect();
     let (bb_up, bb_lo) = indicators::bollinger(&closes, 20, 2.0);
-    let daily = core.store.bars(&id, Res::D1, now - 20 * DAY, now + DAY);
+    let daily = core.store.bars(&id, Res::D1, now - 400 * DAY, now + DAY);
     let prev_close = daily.len().checked_sub(2).map(|i| daily[i].c);
+    let perf = indicators::performance(&daily).into_iter().map(|(label, pct)| Perf { label, pct }).collect();
     let last_fetch = lock(&core.last_ok).get(&format!("{}|{}", id, c.base().key())).copied();
     let stale = market.open_at(now) && last_fetch.map_or(true, |t| now - t > 2 * core.refresh_secs(c));
     let alarms = lock(&core.alarms).log.iter().filter(|e| e.id == id).cloned().collect();
@@ -368,6 +377,7 @@ fn get_series(core: State<'_, Core>, id: String, candle: String, window: Option<
         bb_lo,
         bars,
         prev_close,
+        perf,
         currency: inst.and_then(|i| i.currency).unwrap_or_default(),
         last_fetch,
         stale,
@@ -639,17 +649,37 @@ fn window(app: &AppHandle, label: &str, query: &str) -> Option<WebviewWindow> {
     if label == "widget" {
         cfg.visible = true;
     }
-    let w = tauri::WebviewWindowBuilder::from_config(app, &cfg).ok()?.build().ok()?;
+    #[allow(unused_mut)]
+    let mut b = tauri::WebviewWindowBuilder::from_config(app, &cfg).ok()?;
+    // the desk draws its own title bar (owner: the system frame only takes height; docs/research-frameless-window.md):
+    // on Windows without the system frame (the header carries minimize, maximize and close), on macOS the content
+    // runs under a hidden title bar and keeps the traffic lights; Linux keeps its frame (Wayland and KDE problems)
+    #[cfg(windows)]
+    if label == "desk" {
+        b = b.decorations(false);
+    }
+    #[cfg(target_os = "macos")]
+    if label == "desk" {
+        b = b.title_bar_style(tauri::TitleBarStyle::Overlay).hidden_title(true);
+    }
+    let w = b.build().ok()?;
     if label == "widget" {
         let _ = w.set_always_on_top(lock(&app.state::<Core>().settings).widget_pinned);
     }
     Some(w)
 }
 
+/// What the window-state plugin keeps per window: position, size, maximized and so on, but not whether it is visible
+/// (the core decides) and not the frame (the core sets it per system in `window`; a saved frame from an older version
+/// would bring the system title bar back).
+pub(crate) fn window_state_flags() -> StateFlags {
+    StateFlags::all() & !StateFlags::VISIBLE & !StateFlags::DECORATIONS
+}
+
 /// Destroy a window (after saving its position and size) so its renderer process ends.
 fn drop_window(app: &AppHandle, label: &str) {
     if let Some(w) = app.get_webview_window(label) {
-        let _ = app.save_window_state(StateFlags::all() & !StateFlags::VISIBLE);
+        let _ = app.save_window_state(window_state_flags());
         let _ = w.destroy();
     }
 }
@@ -1003,7 +1033,7 @@ pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_widget(app)))
         .plugin(tauri_plugin_positioner::init())
-        .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(StateFlags::all() & !StateFlags::VISIBLE).build())
+        .plugin(tauri_plugin_window_state::Builder::default().with_state_flags(window_state_flags()).build())
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--autostart"])))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_dialog::init())

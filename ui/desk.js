@@ -17,8 +17,9 @@
     if (!out?.bars.length) return;
     const last = out.bars.at(-1).c;
     m.card.querySelector('.c-px').textContent = A.money(last, out.currency);
-    const el = m.card.querySelector('.c-ch');
-    if (out.prev_close) { const ch = (last / out.prev_close - 1) * 100; el.textContent = A.pct(ch); el.className = 'c-ch ' + (ch >= 0 ? 'up' : 'down'); }
+    // performance over a day, a week, a month and a year (from the daily closes; a missing span is left out)
+    m.card.querySelector('.c-perf').innerHTML = (out.perf || []).filter(p => p.pct != null)
+      .map(p => `<span class="c-pf"><i>${p.label}</i><b class="${p.pct >= 0 ? 'up' : 'down'}">${A.pct(p.pct)}</b></span>`).join('');
     const b = t && m.byTime?.get(t);
     const id = m.card.querySelector('.c-id');
     if (b) id.textContent = `O ${A.num(b.open)}  H ${A.num(b.high)}  L ${A.num(b.low)}  C ${A.num(b.close)}`;
@@ -138,7 +139,7 @@
   function makeMember(inst) {
     const card = document.createElement('article'); card.className = 'card'; card.dataset.linked = '1'; card.dataset.id = inst.id;
     card.innerHTML = `<div class="c-head"><span class="c-name">${A.esc(inst.name)}</span><span class="c-id"></span>
-      <span class="hb-badge unlinked-tag">unlinked</span><span class="c-px"></span><span class="c-ch"></span>
+      <span class="hb-badge unlinked-tag">unlinked</span><span class="c-px"></span><span class="c-perf"></span>
       <span class="c-tools"><button class="hb-action hb-action--secondary hb-action--small hb-action--icon link" type="button" aria-pressed="true" aria-label="Linked to the group" title="Linked">${A.ICON.link}</button>
       <button class="hb-action hb-action--secondary hb-action--small hb-action--icon bell" type="button" data-armed="0" aria-label="Alerts">${A.ICON.bell}</button>
       <button class="hb-action hb-action--secondary hb-action--small hb-action--icon max" type="button" aria-label="Taller" title="Taller">${A.ICON.max}</button></span></div>
@@ -147,6 +148,7 @@
     const chart = A.LWC.createChart(card.querySelector('.c-chart'), A.chartOptions(false));
     const m = { inst, chart, card, linked: true, ind: {} };
     m.onHover = t => showCard(m, t);
+    A.measureTool(m, card.querySelector('.c-chart'));   // Shift + drag: change in %, price, bars and time
     card.querySelector('.link').onclick = () => { setLinked(m, !m.linked); syncLinkAll(); };
     card.querySelector('.bell').onclick = () => A.invoke('mark_read', { id: m.inst.id });
     card.querySelector('.max').onclick = () => { card.dataset.max = card.dataset.max === '1' ? '0' : '1'; };
@@ -192,28 +194,51 @@
     for (const m of fresh) load(m, true);
   }
 
-  async function loadAll() {
+  /** Load every chart for the current candle size. keep: a time window to show again (a new candle size keeps what
+   *  was on screen); without it the chosen range is shown. */
+  async function loadAll(keep) {
     const g = ++gen;
-    bus.reset();                                            // the old candle's view must not carry over
+    bus.reset();                                            // the old candle's slots must not carry over
     for (const m of members) { m.own = null; m.out = null; }
     for (const m of members) await load(m, false, g);       // from the store: instant
-    if (g === gen) bus.settle();                            // the range over all charts' bars
-    await Promise.all(members.map(m => load(m, true, g)));  // then only the missing bars
+    if (g !== gen) return;
+    if (keep && bus.axis.length) bus.show(keep); else bus.settle();
+    await Promise.all(members.map(m => load(m, true, g)));  // then only the missing bars; the view keeps its times
   }
 
   document.getElementById('to-widget').onclick = () => A.invoke('open_widget');
 
+  // the header is the title bar: on Windows (no system frame) it carries the window buttons; on macOS the traffic
+  // lights sit in its left corner; Linux keeps the system frame (src-tauri/src/lib.rs `window`)
+  {
+    const ua = navigator.userAgent, win = window.__TAURI__.window.getCurrentWindow();
+    if (/Windows/.test(ua)) {
+      document.querySelector('.win-ctl').hidden = false;
+      document.getElementById('w-min').onclick = () => win.minimize();
+      document.getElementById('w-max').onclick = () => win.toggleMaximize();
+      document.getElementById('w-close').onclick = () => win.close();   // the core turns closing the desk into "back to the widget"
+    } else if (/Macintosh|Mac OS X/.test(ua)) document.documentElement.classList.add('mac-titlebar');
+  }
+
   // ---------------------------------------------------------------- toolbar: candle and range steer each other
   const tfEl = document.getElementById('d-tf'), rangeEl = document.getElementById('d-range');
+  // A new candle size keeps the time window on screen (owner: switching candles must not move the view), cut only to
+  // what that size can hold (31 days of 5-minute candles). A range keeps the candle size when it reaches that far and
+  // otherwise takes the smallest size that does (5 years needs daily candles); data only ever grows.
   A.seg(tfEl, A.CANDLES, candle, v => {
+    const win = bus.visible();
     candle = v;
     if (A.RANGES[range][0] > A.CAP[v]) { range = Object.keys(A.RANGES).filter(r => A.RANGES[r][0] <= A.CAP[v]).at(-1); A.press(rangeEl, range); }
-    loadAll();
+    const keep = win && { from: Math.max(win.from, win.to - A.CAP[v] * 86400), to: win.to };
+    loadAll(keep);
   });
   A.seg(rangeEl, Object.keys(A.RANGES), range, v => {
     range = v;
-    const tf = A.RANGES[v][1];
-    if (tf !== candle) { candle = tf; A.press(tfEl, tf); loadAll(); } else applyRange();
+    const days = A.RANGES[v][0];
+    if (days <= A.CAP[candle]) { applyRange(); return; }
+    candle = A.CANDLES.find(c => A.CAP[c] >= days);
+    A.press(tfEl, candle);
+    loadAll();
   });
   // Link toggle: pressed while every chart is linked. Click: link all (each snaps to the group) or let every chart move alone.
   function setLinked(m, on) {

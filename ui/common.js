@@ -150,6 +150,76 @@
     return bars[Math.min(bars.length - 1, lowerBound(bars, t, b => b.t))];
   }
 
+  // ---------------------------------------------------------------- measure tool
+  // Shift + press and drag in a chart measures from the press to the pointer, as TradingView's measure tool does: a
+  // box in the up or down colour with the change in percent and price, the number of bars and the time between.
+  // It stays until the next click or Esc. Drawn with the library's plugin API (a series primitive), so it moves and
+  // scales with the chart. Points are kept as slot times and prices, so new data does not shift them.
+  function fmtSpan(s) {
+    const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.round(s % 3600 / 60);
+    return d ? `${d}d${h ? ` ${h}h` : ''}` : h ? `${h}h${m ? ` ${m}m` : ''}` : `${m}m`;
+  }
+  class MeasureBox {
+    constructor(m) { this.m = m; this.a = null; this.b = null; }
+    attached({ chart, series, requestUpdate }) { this.chart = chart; this.series = series; this.req = requestUpdate; }
+    detached() { this.req = null; }
+    updateAllViews() {}
+    set(a, b) { this.a = a; this.b = b; this.req?.(); }
+    paneViews() { return [{ zOrder: () => 'top', renderer: () => ({ draw: target => this.draw(target) }) }]; }
+    draw(target) {
+      const { a, b, chart, series, m } = this;
+      if (!a || !b || !chart) return;
+      const ts = chart.timeScale();
+      const xa = ts.timeToCoordinate(a.t), xb = ts.timeToCoordinate(b.t), ya = series.priceToCoordinate(a.p), yb = series.priceToCoordinate(b.p);
+      if ([xa, xb, ya, yb].some(v => v == null)) return;
+      const up = b.p >= a.p, c = col(up ? '--up' : '--down');
+      const bars = (m.bars || []).filter(x => x.t > Math.min(a.t, b.t) && x.t <= Math.max(a.t, b.t)).length;
+      const ch = (b.p / a.p - 1) * 100, diff = b.p - a.p;
+      const text = `${pct(ch)}   ${diff >= 0 ? '+' : ''}${num(diff)}   ${bars} ${bars === 1 ? 'bar' : 'bars'}, ${fmtSpan(Math.abs(b.t - a.t))}`;
+      target.useMediaCoordinateSpace(({ context: g }) => {
+        const x0 = Math.min(xa, xb), y0 = Math.min(ya, yb), w = Math.abs(xb - xa), h = Math.abs(yb - ya);
+        g.fillStyle = alpha(c, .14); g.fillRect(x0, y0, w, h);
+        g.strokeStyle = c; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(xa, ya); g.lineTo(xa, yb); g.moveTo(xa, yb); g.lineTo(xb, yb); g.stroke();   // the up or down leg
+        g.font = '500 12px "DM Sans", sans-serif';
+        const tw = g.measureText(text).width + 16, th = 24;
+        const lx = Math.max(2, x0 + w / 2 - tw / 2), ly = up ? Math.max(2, y0 - th - 6) : y0 + h + 6;
+        g.fillStyle = c; g.beginPath(); g.roundRect(lx, ly, tw, th, 6); g.fill();
+        g.fillStyle = '#fff'; g.textBaseline = 'middle'; g.fillText(text, lx + 8, ly + th / 2 + .5);
+      });
+    }
+  }
+  /** Shift + drag measuring on one chart; el is the element that holds the chart. */
+  function measureTool(m, el) {
+    let active = false;
+    const box = () => {
+      if (!m.main) return null;
+      if (m.measure?.series !== m.main) { m.measure = new MeasureBox(m); m.main.attachPrimitive(m.measure); }
+      return m.measure;
+    };
+    const point = e => {
+      const r = el.getBoundingClientRect(), x = e.clientX - r.left, y = e.clientY - r.top;
+      const logical = m.chart.timeScale().coordinateToLogical(x), p = m.main?.coordinateToPrice(y);
+      if (logical == null || p == null || !m.times?.length) return null;
+      return { t: m.times[Math.max(0, Math.min(m.times.length - 1, Math.round(logical)))], p };
+    };
+    const lock = on => m.chart.applyOptions({ handleScroll: !on, handleScale: !on });
+    const down = e => {
+      if (e.button !== 0) return;
+      if (!e.shiftKey) { if (m.measure?.a) m.measure.set(null, null); return; }   // a plain click clears, then pans as usual
+      const p = point(e), b = box();
+      if (!p || !b) return;
+      e.stopPropagation(); e.preventDefault();
+      active = true; lock(true); b.set(p, p);
+    };
+    el.addEventListener('pointerdown', down, true);
+    el.addEventListener('mousedown', e => { if (e.shiftKey) e.stopPropagation(); }, true);
+    el.addEventListener('pointermove', e => { if (active) { const p = point(e); if (p) m.measure.set(m.measure.a, p); } });
+    const end = () => { if (active) { active = false; lock(false); } };
+    window.addEventListener('pointerup', end);
+    window.addEventListener('keydown', e => { if (e.key === 'Escape' && m.measure?.a) { end(); m.measure.set(null, null); } });
+  }
+
   // A view is kept as times, so it survives a new axis (older history in front, a new bar, another chart's slots): the
   // slot at its left edge and its width in slots, or, when it showed the newest slot, its width and the space after it,
   // so it follows new bars.
@@ -284,6 +354,12 @@
         if (!axis.length) return;
         view = rangeFor(axis, win);
         for (const m of live()) setRange(m, view);
+      },
+      /** The time window the linked charts show now (first and last visible slot), or null without a view. */
+      visible() {
+        if (!view || !axis.length) return null;
+        const at = i => axis[Math.max(0, Math.min(axis.length - 1, Math.round(i)))];
+        return { from: at(view.from + .5), to: at(Math.min(view.to, axis.length - 1)) };
       },
       /** The pointer left: no crosshair line anywhere (it shows only while hovering). */
       clearAll() { for (const o of members) { if (o.main) o.chart.clearCrosshairPosition(); o.onHover?.(null); } },
@@ -526,5 +602,5 @@
     plus: '<svg viewBox="0 0 16 16" width="14" height="14" aria-hidden="true"><path d="M8 3v10M3 8h10" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" fill="none"/></svg>',
   };
 
-  window.App = { invoke, listen, LWC, CANDLES, CAP, W_SPAN, RANGES, BASE, eur, money, num, pct, parseNum, esc, col, alpha, chartOptions, makeGroup, toSlots, dayAxis, barAt, firstBarFrom, seg, press, windowFor, toLine, ICON, addBox };
+  window.App = { invoke, listen, LWC, CANDLES, CAP, W_SPAN, RANGES, BASE, eur, money, num, pct, parseNum, esc, col, alpha, chartOptions, makeGroup, toSlots, dayAxis, barAt, firstBarFrom, measureTool, seg, press, windowFor, toLine, ICON, addBox };
 })();

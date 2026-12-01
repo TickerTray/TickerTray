@@ -140,11 +140,13 @@
     }
   }
 
-  async function loadAll() {
+  /** keep: a time window to show again (a new candle size keeps what was on screen). */
+  async function loadAll(keep) {
     const g = ++gen;
     bus.reset();
     for (const m of members) await load(m, false, g);       // from the store first: instant
-    if (g === gen) bus.settle();                            // the default window over all rows' bars
+    if (g !== gen) return;
+    if (keep && bus.axis.length) bus.show(keep); else bus.settle();   // else the default window over all rows' bars
     await Promise.all(members.map(m => load(m, true, g)));  // then only what is missing
   }
 
@@ -157,11 +159,13 @@
   }
 
   // header
+  // a new candle size keeps the time window on screen, cut only to what that size can hold
   A.seg(document.getElementById('w-tf'), A.CANDLES, candle, async v => {
+    const win = bus.visible();
     candle = v;
     settings = { ...settings, widget_candle: v };
     A.invoke('save_settings', { settings });
-    await loadAll();
+    await loadAll(win && { from: Math.max(win.from, win.to - A.CAP[v] * 86400), to: win.to });
   });
   const pin = document.getElementById('w-pin');
   const showPin = () => { pin.setAttribute('aria-pressed', String(settings.widget_pinned)); pin.title = 'Pin on top'; };

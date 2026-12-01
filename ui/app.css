@@ -34,19 +34,27 @@ html.widget-root, body.widget-page { margin: 0; overflow: hidden; background: tr
 .w-rows::-webkit-scrollbar { display: none; } /* the widget never shows a scrollbar; beyond 80 % of the screen the wheel still scrolls */
 /* fixed row geometry as in the mockup: the chart has a fixed height (an autosized chart in a growing row grows forever) */
 /* the only lines in the widget: one hairline between rows (the charts themselves draw none) */
-.w-row { display: grid; grid-template-columns: 7.4rem minmax(0, 1fr); align-items: center; gap: .5rem; flex: none; height: 3.1rem; border-bottom: 1px solid var(--line); box-sizing: border-box; }
+.w-row { display: grid; grid-template-columns: 7.4rem minmax(0, 1fr); align-items: center; gap: .5rem; flex: none; height: 4.65rem; border-bottom: 1px solid var(--line); box-sizing: border-box; }
 .w-row:last-child { border-bottom: 0; }
 .w-meta { display: flex; flex-direction: column; gap: .1rem; min-width: 0; cursor: pointer; }
 /* calm type (owner: bold white names looked heavy): regular weight, the softer ink, numbers a step smaller */
 .w-name { font-weight: 400; font-size: .82rem; letter-spacing: .005em; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .w-ch { font-size: .74rem; font-weight: 400; font-variant-numeric: tabular-nums; opacity: .9; }
-.w-chart { height: 2.8rem; min-width: 0; }
+/* 50 % taller than the first version (owner, 2026-12-01): the swings read better */
+.w-chart { height: 4.2rem; min-width: 0; }
 .w-empty { color: var(--quiet); font-size: .8rem; padding: var(--space) 0; }
 
 /* ---------------- desk window */
 .site-header { margin-inline: var(--space); padding-block: .6rem; }
 .header-left { display: flex; align-items: center; gap: .9rem; }
 .header-meta { display: flex; align-items: center; gap: .8rem; }
+/* the header is the title bar: window buttons on Windows (no system frame), room for the traffic lights on macOS */
+.site-header, .site-header * { user-select: none; }
+.win-ctl { display: flex; gap: .15rem; margin-left: .2rem; }
+.win-ctl button { display: grid; place-items: center; width: 34px; height: 28px; border: 0; border-radius: 6px; background: transparent; color: var(--ink-2); cursor: default; }
+.win-ctl button:hover { background: var(--control-on); color: var(--ink); }
+.win-ctl #w-close:hover { background: #c42b1c; color: #fff; }
+.mac-titlebar .site-header { padding-left: 72px; }
 #panel-toggle[aria-pressed="true"] { background: var(--control-on); color: var(--on-control); }
 main { margin-inline: var(--space); padding: 0 0 var(--space); }
 .desk-bar { display: flex; flex-wrap: nowrap; align-items: center; gap: .6rem; margin: 0 0 var(--space); position: sticky; top: 0; z-index: 5; padding-block: .4rem; background: var(--bg); }
@@ -65,7 +73,11 @@ main { margin-inline: var(--space); padding: 0 0 var(--space); }
 .c-name { font-weight: 600; font-size: .9rem; color: var(--ink); white-space: nowrap; }
 .c-id { flex: 1 1 0; font-size: .74rem; color: var(--quiet); white-space: pre; overflow: hidden; text-overflow: ellipsis; min-width: 0; font-variant-numeric: tabular-nums; }
 .c-px { font-size: .9rem; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.c-ch { font-size: .8rem; font-weight: 600; font-variant-numeric: tabular-nums; width: 4rem; text-align: right; }
+/* change over 1D, 1W, 1M, 1Y: quiet labels, coloured values in fixed widths so the columns line up across charts */
+.c-perf { display: flex; gap: .85rem; font-size: .8rem; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.c-pf { display: inline-flex; align-items: baseline; gap: .3rem; }
+.c-pf i { font-style: normal; font-size: .7rem; color: var(--quiet); }
+.c-pf b { font-weight: 600; min-width: 3.6rem; text-align: right; }
 .c-tools { display: flex; gap: .3rem; }
 .c-tools .hb-action[aria-pressed="true"] { background: var(--control-on); color: var(--accent); }
 .c-tools .bell[data-armed="1"] { color: var(--energy); }

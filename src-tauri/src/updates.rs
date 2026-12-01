@@ -98,8 +98,8 @@ fn updater(app: &AppHandle) -> tauri_plugin_updater::Result<tauri_plugin_updater
     let a = app.clone();
     app.updater_builder()
         .on_before_exit(move || {
-            use tauri_plugin_window_state::{AppHandleExt, StateFlags};
-            let _ = a.save_window_state(StateFlags::all() & !StateFlags::VISIBLE);
+            use tauri_plugin_window_state::AppHandleExt;
+            let _ = a.save_window_state(crate::window_state_flags());
             a.cleanup_before_exit();
         })
         .build()
