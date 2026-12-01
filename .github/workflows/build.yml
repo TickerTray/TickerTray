@@ -5,8 +5,8 @@
 # Speed (2026-12-01, 21 min per release before):
 #   1. The Rust build cache is saved only on main. GitHub keeps caches per branch or tag, and a tag run can read the
 #      cache of main but not of an earlier tag, so tag runs used to compile all dependencies every time.
-#   2. Nothing waits: the release is created by a 15-second job, the tests run next to the builds, and only the final
-#      check needs everything.
+#   2. Nothing waits: the release is created by a 15-second job and the builds start right after it. The core tests
+#      run locally before the tag, not here.
 #   3. macOS builds Apple silicon and Intel in two parallel jobs instead of one universal build after the other.
 #   4. The release profile uses thin LTO (src-tauri/Cargo.toml).
 name: build
@@ -55,23 +55,8 @@ jobs:
           gh release view "${{ github.ref_name }}" > /dev/null 2>&1 || \
             gh release create "${{ github.ref_name }}" --verify-tag --title "TickerTray ${{ github.ref_name }}" --notes "$NOTES"
 
-  # Unit tests of the whole Rust core, next to the builds; the final check needs them.
-  tests:
-    runs-on: ubuntu-22.04
-    steps:
-      - uses: actions/checkout@v7
-      - name: Linux system packages
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: src-tauri
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - name: Unit tests of the core
-        working-directory: src-tauri
-        run: cargo test --lib
+  # No test job (owner, 2026-12-01): the core tests run on the developer machine before every tag
+  # (`cargo test --release --lib` in src-tauri), so the release run only builds.
 
   bundle:
     needs: release
@@ -135,10 +120,10 @@ jobs:
           releaseDraft: false
           retryAttempts: 2
 
-  # After all builds and the tests: the release's latest.json must list every platform with this version, or installed
-  # copies on the missing system would never see the update.
+  # After all builds: the release's latest.json must list every platform with this version, or installed copies on the
+  # missing system would never see the update.
   verify:
-    needs: [bundle, tests]
+    needs: bundle
     if: github.ref_type == 'tag'
     runs-on: ubuntu-latest
     steps:
