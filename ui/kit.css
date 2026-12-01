@@ -1,11 +1,4 @@
-/* kit: the one stylesheet for every tool page, viewer and dashboard we build.
-   Design kit: generated copy, do not edit.
-   
-   Dark and light themes come from kit-tokens.css. Fonts are self-hosted in ./fonts (SIL OFL).
-   Never edit a copy of this file.
-   Tool-specific rules (a data palette with fixed meanings, a map, a chart) go in a small addon .css next to the page; an addon
-   never redefines the tokens, scrollbars or fonts. */
-
+/* Design kit: generated copy, do not edit. */
 @import url("kit-tokens.css");
 @import url("kit-controls.css");
 

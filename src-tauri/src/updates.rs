@@ -1,4 +1,4 @@
-//! Updates from GitHub Releases through the official updater plugin (design: docs/research-auto-update.md).
+//! Updates from GitHub Releases through the official updater plugin.
 //! The check runs in the core, 60 seconds after start and then every 6 hours, because the windows are often closed.
 //! An update downloads quietly and then waits: the tray menu and the settings offer "Restart to update", and Quit
 //! installs it. The app never restarts on its own. The setting `updates` is "auto" (download in the background),

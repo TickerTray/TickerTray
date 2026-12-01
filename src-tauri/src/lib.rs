@@ -651,7 +651,7 @@ fn window(app: &AppHandle, label: &str, query: &str) -> Option<WebviewWindow> {
     }
     #[allow(unused_mut)]
     let mut b = tauri::WebviewWindowBuilder::from_config(app, &cfg).ok()?;
-    // the desk draws its own title bar (owner: the system frame only takes height; docs/research-frameless-window.md):
+    // the desk draws its own title bar (owner: the system frame only takes height):
     // on Windows without the system frame (the header carries minimize, maximize and close), on macOS the content
     // runs under a hidden title bar and keeps the traffic lights; Linux keeps its frame (Wayland and KDE problems)
     #[cfg(windows)]

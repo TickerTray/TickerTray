@@ -3,3 +3,11 @@ src-tauri/target/
 src-tauri/gen/
 *.log
 site/.hallmark/shots/
+# notes, plans and agent rules are kept outside this repository (local links and files only)
+/tasks
+/.internal
+/AGENTS.md
+/CLAUDE.md
+/docs/*.md
+/docs/blueprint/
+/mockups/

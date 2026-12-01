@@ -1,4 +1,4 @@
-/* TickerTray: layout only. Tokens, fonts, controls and scrollbars come from the kit (generated copies, never edited). */
+/* TickerTray: layout only. Tokens, fonts, controls and scrollbars come from the design kit (kit*.css, kit.js: generated copies, never edited). */
 :root {
   --up: light-dark(#2a7d55, #2f9e6b);     /* data-3: rising candles */
   --down: light-dark(#c0453f, #e5645f);   /* data-6: falling candles */

@@ -1,4 +1,4 @@
-//! Alert rules on daily closes (owner-approved set, `docs/research-alerts.md`; event rates measured with
+//! Alert rules on daily closes (owner-approved set; event rates measured with
 //! `scripts/alert_frequency.py`, whose logic the rules follow). Every alert is information, never advice, and every
 //! rule with a direction treats both directions alike: the text names the move, the reference point and one line of
 //! context from the ticker's own history.

@@ -1,12 +1,4 @@
-/* kithelpers for tool pages (no dependencies): window.KitUI.
-   cssVar(name, el)     the raw design token or addon variable
-   cssColor(name, el)   a resolved CSS color for canvas
-   chipText(hex)        '#050506' or '#ffffff', whichever has the higher WCAG contrast on that fill (>= 4.5:1 needed)
-   auditScrollbars()    in the browser pane: [] when every overflow container has a styled scrollbar, else the offenders
-   range(el)            syncs a range slider's filled track (--fill) after its value was set in code
-   rangeControl(input, {scale, format, value, onInput, keyStep})  slider over any value scale, fixed-width value output
-   figures(el, text)    sets el's text with every digit in an equal-width .fig cell, so dates, times and numbers line up in
-                        columns (DM Sans has no tabular digits) */
+/* Design kit helpers (window.KitUI): generated copy, do not edit. */
 (function () {
   const cssVar = (name, el = document.documentElement) => getComputedStyle(el).getPropertyValue(name).trim();
 
