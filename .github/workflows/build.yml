@@ -8,7 +8,8 @@
 #      everything once (about 6 to 8 min per system) and runs on without a cache.
 #   2. Nothing waits: the release is created by a 15-second job and the builds start right after it. The core tests
 #      run locally before the tag, not here.
-#   3. macOS builds Apple silicon and Intel in two parallel jobs instead of one universal build after the other.
+#   3. macOS builds Apple silicon and Intel in two parallel jobs, each on its own runner pool (arm64 and Intel),
+#      instead of one universal build after the other.
 #   4. The release profile uses thin LTO (src-tauri/Cargo.toml).
 name: build
 
@@ -71,7 +72,10 @@ jobs:
           - os: macos-latest
             target: aarch64-apple-darwin
             args: --target aarch64-apple-darwin
-          - os: macos-latest
+          # Intel Macs build natively on GitHub's Intel pool: cross-compiling on the arm64 pool made both Mac jobs wait
+          # for the same scarce machines, and on 2026-12-01 GitHub gave up acquiring one ("capacity constraints").
+          # GitHub supports macos-15-intel until about 2027; after that, drop the Intel build or cross-compile again.
+          - os: macos-15-intel
             target: x86_64-apple-darwin
             args: --target x86_64-apple-darwin
     runs-on: ${{ matrix.os }}
