@@ -79,7 +79,8 @@
         panes: { separatorColor: col('--line'), separatorHoverColor: col('--line-strong') } },
       grid: { vertLines: { color: mini ? 'transparent' : col('--line') }, horzLines: { color: mini ? 'transparent' : col('--line') } },
       // fixed axis width: label length changes while zooming must not shift the plot sideways, and stacked charts stay aligned
-      rightPriceScale: { visible: !mini, borderVisible: false, minimumWidth: 76 },
+      // the widget's small charts use nearly their full height (the library keeps 20 % free above and 10 % below)
+      rightPriceScale: { visible: !mini, borderVisible: false, minimumWidth: 76, ...(mini ? { scaleMargins: { top: .05, bottom: .05 } } : {}) },
       // axis labels in the machine's time zone and language (the library itself labels in UTC)
       timeScale: { visible: !mini, borderVisible: false, timeVisible: true, secondsVisible: false, rightOffset: 3, tickMarkFormatter: localTick },
       crosshair: { mode: LWC.CrosshairMode.Normal, vertLine: { color: col('--line-strong'), labelBackgroundColor: col('--control-on') },

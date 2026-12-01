@@ -41,7 +41,7 @@ html.widget-root, body.widget-page { margin: 0; overflow: hidden; background: tr
 .w-name { font-weight: 400; font-size: .82rem; letter-spacing: .005em; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .w-ch { font-size: .74rem; font-weight: 400; font-variant-numeric: tabular-nums; opacity: .9; }
 /* 50 % taller than the first version (owner, 2026-12-01): the swings read better */
-.w-chart { height: 4.2rem; min-width: 0; }
+.w-chart { align-self: stretch; min-width: 0; }   /* the full row height; the chart keeps 5 % free above and below */
 .w-empty { color: var(--quiet); font-size: .8rem; padding: var(--space) 0; }
 
 /* ---------------- desk window */
