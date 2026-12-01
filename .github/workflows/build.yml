@@ -1,6 +1,11 @@
 # Windows, macOS and Linux builds. A version tag (v0.4.2) builds and publishes a GitHub Release with the installers
-# and the updater's latest.json. A push to main that changes the dependencies (or this file) builds without releasing,
-# to keep the build cache warm; it can also be started by hand. Windows minutes count twice, macOS ten times.
+# and the updater's latest.json. A push to main that changes the dependencies (or this file), a weekly schedule and a
+# start by hand build without releasing, to keep the build cache warm. The repository is public, so the minutes are
+# free on all three systems.
+#
+# Cache upkeep: GitHub deletes cache entries unused for 7 days, and a new Rust release (every 6 weeks) changes the
+# cache key. The weekly run on main keeps every entry alive and rebuilds it for a new Rust, so a release always finds
+# a warm cache.
 #
 # Speed (2026-12-01, 21 min per release before):
 #   1. The Rust build cache is saved only on main. GitHub keeps caches per branch or tag, and a tag run can read the
@@ -17,6 +22,8 @@ on:
     tags: ['v*']
     branches: [main]
     paths: ['src-tauri/Cargo.lock', 'src-tauri/Cargo.toml', '.github/workflows/build.yml']
+  schedule:
+    - cron: '17 3 * * 1'   # Mondays 03:17 UTC: keeps the build cache of main alive and current
 
 permissions:
   contents: write
@@ -45,7 +52,7 @@ jobs:
         run: |
           prev=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
           range=${prev:+$prev..}HEAD
-          { echo 'body<<EOF'; git log --no-merges --pretty='- %s' $range | grep -v -i -E '^- (todo|version |lessons)' | head -30; echo EOF; } >> "$GITHUB_OUTPUT"
+          { echo 'body<<EOF'; git log --no-merges --pretty='- %s' $range | grep -v -i -E '^- (todo|version |lessons)|\[skip ci\]' | head -30; echo EOF; } >> "$GITHUB_OUTPUT"
       - name: Create the release
         if: github.ref_type == 'tag'
         env:
