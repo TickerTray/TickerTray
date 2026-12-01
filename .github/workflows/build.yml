@@ -19,8 +19,12 @@ permissions:
 jobs:
   core:
     runs-on: ubuntu-22.04
+    outputs:
+      notes: ${{ steps.notes.outputs.body }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       # the updater installs only a strictly greater version: a tag that differs from Cargo.toml would publish a
       # release no installed copy ever takes
       - name: Tag matches the app version
@@ -28,6 +32,25 @@ jobs:
         run: |
           v=$(grep -m1 '^version' src-tauri/Cargo.toml | cut -d'"' -f2)
           test "v$v" = "${{ github.ref_name }}" || { echo "tag ${{ github.ref_name }} but Cargo.toml says $v"; exit 1; }
+
+      # release notes: the commit subjects since the previous tag; the app shows them under "What's new"
+      - name: Release notes
+        id: notes
+        run: |
+          prev=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
+          range=${prev:+$prev..}HEAD
+          { echo 'body<<EOF'; git log --no-merges --pretty='- %s' $range | grep -v -i -E '^- (todo|version )' | head -30; echo EOF; } >> "$GITHUB_OUTPUT"
+
+      # One release, created here before the three build jobs: when they each created it, two finished in the same
+      # second and made two releases with the same tag (v0.4.0), and the updater's latest.json lost a system.
+      - name: Create the release
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NOTES: ${{ steps.notes.outputs.body }}
+        run: |
+          gh release view "${{ github.ref_name }}" > /dev/null 2>&1 || \
+            gh release create "${{ github.ref_name }}" --verify-tag --title "TickerTray ${{ github.ref_name }}" --notes "$NOTES"
       - name: Linux system packages
         run: |
           sudo apt-get update
@@ -55,17 +78,6 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      # release notes: the commit subjects since the previous tag; the app shows them under "What's new"
-      - name: Release notes
-        id: notes
-        shell: bash
-        run: |
-          prev=$(git describe --tags --abbrev=0 HEAD^ 2>/dev/null || true)
-          range=${prev:+$prev..}HEAD
-          { echo 'body<<EOF'; git log --no-merges --pretty='- %s' $range | grep -v -i -E '^- (todo|version )' | head -30; echo EOF; } >> "$GITHUB_OUTPUT"
 
       - name: Linux system packages
         if: matrix.os == 'ubuntu-22.04'
@@ -101,7 +113,7 @@ jobs:
           args: ${{ matrix.args }}
           tagName: ${{ github.ref_type == 'tag' && github.ref_name || '' }}
           releaseName: TickerTray ${{ github.ref_name }}
-          releaseBody: ${{ steps.notes.outputs.body }}
+          releaseBody: ${{ needs.core.outputs.notes }}   # also the "notes" of latest.json
           releaseDraft: false
           retryAttempts: 2
 
