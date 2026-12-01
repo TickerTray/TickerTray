@@ -148,7 +148,7 @@
     const chart = A.LWC.createChart(card.querySelector('.c-chart'), A.chartOptions(false));
     const m = { inst, chart, card, linked: true, ind: {} };
     m.onHover = t => showCard(m, t);
-    A.measureTool(m, card.querySelector('.c-chart'));   // Shift + drag: change in %, price, bars and time
+    A.measureTool(m, card.querySelector('.c-chart'));   // Shift + click, move, click: change in %, price, bars and time
     card.querySelector('.link').onclick = () => { setLinked(m, !m.linked); syncLinkAll(); };
     card.querySelector('.bell').onclick = () => A.invoke('mark_read', { id: m.inst.id });
     card.querySelector('.max').onclick = () => { card.dataset.max = card.dataset.max === '1' ? '0' : '1'; };

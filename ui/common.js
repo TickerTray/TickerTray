@@ -151,9 +151,9 @@
   }
 
   // ---------------------------------------------------------------- measure tool
-  // Shift + press and drag in a chart measures from the press to the pointer, as TradingView's measure tool does: a
-  // box in the up or down colour with the change in percent and price, the number of bars and the time between.
-  // It stays until the next click or Esc. Drawn with the library's plugin API (a series primitive), so it moves and
+  // TradingView's measure tool: Shift + click sets the start, the box follows the mouse, a click fixes it; a box in the
+  // up or down colour with the change in percent and price, the number of bars and the time between. A further click
+  // or Esc removes it. Drawn with the library's plugin API (a series primitive), so it moves and
   // scales with the chart. Points are kept as slot times and prices, so new data does not shift them.
   function fmtSpan(s) {
     const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.round(s % 3600 / 60);
@@ -189,9 +189,10 @@
       });
     }
   }
-  /** Shift + drag measuring on one chart; el is the element that holds the chart. */
+  /** TradingView's measure: Shift + click sets the start, the box then follows the mouse (no button held), the next
+   *  click fixes it, and a click after that (or Esc) removes it. el is the element that holds the chart. */
   function measureTool(m, el) {
-    let active = false;
+    let state = 'idle';   // 'measuring' while the box follows the mouse, 'done' once fixed
     const box = () => {
       if (!m.main) return null;
       if (m.measure?.series !== m.main) { m.measure = new MeasureBox(m); m.main.attachPrimitive(m.measure); }
@@ -203,21 +204,31 @@
       if (logical == null || p == null || !m.times?.length) return null;
       return { t: m.times[Math.max(0, Math.min(m.times.length - 1, Math.round(logical)))], p };
     };
-    const lock = on => m.chart.applyOptions({ handleScroll: !on, handleScale: !on });
+    const clear = () => { state = 'idle'; el.style.cursor = ''; m.measure?.set(null, null); };
+    let swallow = false;   // the click was ours: its mouse event must not start a pan either
     const down = e => {
+      swallow = false;
       if (e.button !== 0) return;
-      if (!e.shiftKey) { if (m.measure?.a) m.measure.set(null, null); return; }   // a plain click clears, then pans as usual
-      const p = point(e), b = box();
-      if (!p || !b) return;
-      e.stopPropagation(); e.preventDefault();
-      active = true; lock(true); b.set(p, p);
+      if (state === 'measuring') {   // second click: fix the box where the mouse is
+        const p = point(e);
+        if (p) m.measure.set(m.measure.a, p);
+        state = 'done'; el.style.cursor = '';
+        swallow = true; e.stopPropagation(); e.preventDefault();
+        return;
+      }
+      if (e.shiftKey) {              // Shift + click: start here
+        const p = point(e), b = box();
+        if (!p || !b) return;
+        b.set(p, p); state = 'measuring'; el.style.cursor = 'crosshair';
+        swallow = true; e.stopPropagation(); e.preventDefault();
+        return;
+      }
+      if (state === 'done') clear();   // a plain click removes a fixed box and pans as usual
     };
     el.addEventListener('pointerdown', down, true);
-    el.addEventListener('mousedown', e => { if (e.shiftKey) e.stopPropagation(); }, true);
-    el.addEventListener('pointermove', e => { if (active) { const p = point(e); if (p) m.measure.set(m.measure.a, p); } });
-    const end = () => { if (active) { active = false; lock(false); } };
-    window.addEventListener('pointerup', end);
-    window.addEventListener('keydown', e => { if (e.key === 'Escape' && m.measure?.a) { end(); m.measure.set(null, null); } });
+    el.addEventListener('mousedown', e => { if (swallow) { swallow = false; e.stopPropagation(); e.preventDefault(); } }, true);
+    el.addEventListener('pointermove', e => { if (state === 'measuring') { const p = point(e); if (p) m.measure.set(m.measure.a, p); } });
+    window.addEventListener('keydown', e => { if (e.key === 'Escape' && state !== 'idle') clear(); });
   }
 
   // A view is kept as times, so it survives a new axis (older history in front, a new bar, another chart's slots): the
