@@ -1,6 +1,6 @@
 [package]
 name = "tickertray"
-version = "0.4.3"
+version = "0.4.4"
 description = "Live stock and ETF charts in the system tray, with synced charts and price alerts"
 license = "Apache-2.0"
 edition = "2021"
